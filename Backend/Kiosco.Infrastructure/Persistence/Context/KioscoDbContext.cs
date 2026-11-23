@@ -29,6 +29,12 @@ public class KioscoDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
 
+        // Esquema propio del proyecto (aislamiento multi-proyecto en una misma
+        // base de datos de PostgreSQL, p. ej. despliegue compartido en Render).
+        // __EFMigrationsHistory permanece en public (ubicación por search_path,
+        // controlada por MigrationsHistoryTable y NO por este valor).
+        modelBuilder.HasDefaultSchema("kiosco_schema");
+
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(KioscoDbContext).Assembly);
     }
 }

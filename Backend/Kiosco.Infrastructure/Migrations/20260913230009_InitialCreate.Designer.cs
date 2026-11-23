@@ -23,6 +23,8 @@ namespace Kiosco.Infrastructure.Migrations
                 .HasAnnotation("ProductVersion", "9.0.20")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
+            modelBuilder.HasDefaultSchema("kiosco_schema");
+
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
             modelBuilder.Entity("Kiosco.Domain.Entities.Caja", b =>

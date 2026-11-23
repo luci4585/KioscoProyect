@@ -14,8 +14,11 @@ namespace Kiosco.Infrastructure.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql("CREATE SCHEMA IF NOT EXISTS kiosco_schema;");
+
             migrationBuilder.CreateTable(
                 name: "Clientes",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -37,6 +40,7 @@ namespace Kiosco.Infrastructure.Migrations
 
             migrationBuilder.CreateTable(
                 name: "Permisos",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -55,6 +59,7 @@ namespace Kiosco.Infrastructure.Migrations
 
             migrationBuilder.CreateTable(
                 name: "Proveedores",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -75,6 +80,7 @@ namespace Kiosco.Infrastructure.Migrations
 
             migrationBuilder.CreateTable(
                 name: "Roles",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -92,6 +98,7 @@ namespace Kiosco.Infrastructure.Migrations
 
             migrationBuilder.CreateTable(
                 name: "Rubros",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -109,6 +116,7 @@ namespace Kiosco.Infrastructure.Migrations
 
             migrationBuilder.CreateTable(
                 name: "IngresosMercaderia",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -127,12 +135,14 @@ namespace Kiosco.Infrastructure.Migrations
                         name: "FK_IngresosMercaderia_Proveedores_ProveedorId",
                         column: x => x.ProveedorId,
                         principalTable: "Proveedores",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
                 name: "RolPermisos",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     RolId = table.Column<int>(type: "integer", nullable: false),
@@ -145,18 +155,21 @@ namespace Kiosco.Infrastructure.Migrations
                         name: "FK_RolPermisos_Permisos_PermisoId",
                         column: x => x.PermisoId,
                         principalTable: "Permisos",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_RolPermisos_Roles_RolId",
                         column: x => x.RolId,
                         principalTable: "Roles",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
                 name: "Usuarios",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -178,12 +191,14 @@ namespace Kiosco.Infrastructure.Migrations
                         name: "FK_Usuarios_Roles_RolId",
                         column: x => x.RolId,
                         principalTable: "Roles",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
                 name: "Productos",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -207,12 +222,14 @@ namespace Kiosco.Infrastructure.Migrations
                         name: "FK_Productos_Rubros_RubroId",
                         column: x => x.RubroId,
                         principalTable: "Rubros",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
                 name: "Cajas",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -236,18 +253,21 @@ namespace Kiosco.Infrastructure.Migrations
                         name: "FK_Cajas_Usuarios_UsuarioAperturaId",
                         column: x => x.UsuarioAperturaId,
                         principalTable: "Usuarios",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Restrict);
                     table.ForeignKey(
                         name: "FK_Cajas_Usuarios_UsuarioCierreId",
                         column: x => x.UsuarioCierreId,
                         principalTable: "Usuarios",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Restrict);
                 });
 
             migrationBuilder.CreateTable(
                 name: "Ventas",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -269,17 +289,20 @@ namespace Kiosco.Infrastructure.Migrations
                         name: "FK_Ventas_Clientes_ClienteId",
                         column: x => x.ClienteId,
                         principalTable: "Clientes",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id");
                     table.ForeignKey(
                         name: "FK_Ventas_Usuarios_UsuarioId",
                         column: x => x.UsuarioId,
                         principalTable: "Usuarios",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
                 name: "DetallesIngresoMercaderia",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -296,18 +319,21 @@ namespace Kiosco.Infrastructure.Migrations
                         name: "FK_DetallesIngresoMercaderia_IngresosMercaderia_IngresoMercade~",
                         column: x => x.IngresoMercaderiaId,
                         principalTable: "IngresosMercaderia",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_DetallesIngresoMercaderia_Productos_ProductoId",
                         column: x => x.ProductoId,
                         principalTable: "Productos",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
                 name: "Stocks",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -325,12 +351,14 @@ namespace Kiosco.Infrastructure.Migrations
                         name: "FK_Stocks_Productos_ProductoId",
                         column: x => x.ProductoId,
                         principalTable: "Productos",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
                 name: "DetallesVenta",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -348,18 +376,21 @@ namespace Kiosco.Infrastructure.Migrations
                         name: "FK_DetallesVenta_Productos_ProductoId",
                         column: x => x.ProductoId,
                         principalTable: "Productos",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_DetallesVenta_Ventas_VentaId",
                         column: x => x.VentaId,
                         principalTable: "Ventas",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
             migrationBuilder.CreateTable(
                 name: "MovimientosCaja",
+                schema: "kiosco_schema",
                 columns: table => new
                 {
                     Id = table.Column<int>(type: "integer", nullable: false)
@@ -382,23 +413,27 @@ namespace Kiosco.Infrastructure.Migrations
                         name: "FK_MovimientosCaja_Cajas_CajaId",
                         column: x => x.CajaId,
                         principalTable: "Cajas",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_MovimientosCaja_Usuarios_UsuarioId",
                         column: x => x.UsuarioId,
                         principalTable: "Usuarios",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id",
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_MovimientosCaja_Ventas_VentaId",
                         column: x => x.VentaId,
                         principalTable: "Ventas",
+                        principalSchema: "kiosco_schema",
                         principalColumn: "Id");
                 });
 
             migrationBuilder.InsertData(
                 table: "Permisos",
+                schema: "kiosco_schema",
                 columns: new[] { "Id", "Activo", "Codigo", "Descripcion", "FechaCreacion", "FechaModificacion", "Nombre" },
                 values: new object[,]
                 {
@@ -424,6 +459,7 @@ namespace Kiosco.Infrastructure.Migrations
 
             migrationBuilder.InsertData(
                 table: "Roles",
+                schema: "kiosco_schema",
                 columns: new[] { "Id", "Activo", "Descripcion", "FechaCreacion", "FechaModificacion", "Nombre" },
                 values: new object[,]
                 {
@@ -434,6 +470,7 @@ namespace Kiosco.Infrastructure.Migrations
 
             migrationBuilder.InsertData(
                 table: "Rubros",
+                schema: "kiosco_schema",
                 columns: new[] { "Id", "Activo", "Descripcion", "FechaCreacion", "FechaModificacion", "Nombre" },
                 values: new object[,]
                 {
@@ -448,6 +485,7 @@ namespace Kiosco.Infrastructure.Migrations
 
             migrationBuilder.InsertData(
                 table: "RolPermisos",
+                schema: "kiosco_schema",
                 columns: new[] { "PermisoId", "RolId" },
                 values: new object[,]
                 {
@@ -493,113 +531,134 @@ namespace Kiosco.Infrastructure.Migrations
 
             migrationBuilder.InsertData(
                 table: "Usuarios",
+                schema: "kiosco_schema",
                 columns: new[] { "Id", "Activo", "Apellido", "Email", "FechaCreacion", "FechaModificacion", "FirebaseUid", "Nombre", "NombreUsuario", "RolId" },
                 values: new object[] { 1, true, "Sistema", "admin@kiosco.com", new DateTime(2024, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc), null, "ADMIN_FIREBASE_UID_CAMBIAR", "Admin", "admin", 1 });
 
             migrationBuilder.CreateIndex(
                 name: "IX_Cajas_UsuarioAperturaId",
                 table: "Cajas",
+                schema: "kiosco_schema",
                 column: "UsuarioAperturaId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Cajas_UsuarioCierreId",
                 table: "Cajas",
+                schema: "kiosco_schema",
                 column: "UsuarioCierreId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_DetallesIngresoMercaderia_IngresoMercaderiaId",
                 table: "DetallesIngresoMercaderia",
+                schema: "kiosco_schema",
                 column: "IngresoMercaderiaId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_DetallesIngresoMercaderia_ProductoId",
                 table: "DetallesIngresoMercaderia",
+                schema: "kiosco_schema",
                 column: "ProductoId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_DetallesVenta_ProductoId",
                 table: "DetallesVenta",
+                schema: "kiosco_schema",
                 column: "ProductoId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_DetallesVenta_VentaId",
                 table: "DetallesVenta",
+                schema: "kiosco_schema",
                 column: "VentaId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_IngresosMercaderia_ProveedorId",
                 table: "IngresosMercaderia",
+                schema: "kiosco_schema",
                 column: "ProveedorId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_MovimientosCaja_CajaId",
                 table: "MovimientosCaja",
+                schema: "kiosco_schema",
                 column: "CajaId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_MovimientosCaja_UsuarioId",
                 table: "MovimientosCaja",
+                schema: "kiosco_schema",
                 column: "UsuarioId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_MovimientosCaja_VentaId",
                 table: "MovimientosCaja",
+                schema: "kiosco_schema",
                 column: "VentaId",
                 unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Productos_Codigo",
                 table: "Productos",
+                schema: "kiosco_schema",
                 column: "Codigo",
                 unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Productos_RubroId",
                 table: "Productos",
+                schema: "kiosco_schema",
                 column: "RubroId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_RolPermisos_PermisoId",
                 table: "RolPermisos",
+                schema: "kiosco_schema",
                 column: "PermisoId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Stocks_ProductoId",
                 table: "Stocks",
+                schema: "kiosco_schema",
                 column: "ProductoId",
                 unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Usuarios_Email",
                 table: "Usuarios",
+                schema: "kiosco_schema",
                 column: "Email",
                 unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Usuarios_FirebaseUid",
                 table: "Usuarios",
+                schema: "kiosco_schema",
                 column: "FirebaseUid",
                 unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Usuarios_NombreUsuario",
                 table: "Usuarios",
+                schema: "kiosco_schema",
                 column: "NombreUsuario",
                 unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Usuarios_RolId",
                 table: "Usuarios",
+                schema: "kiosco_schema",
                 column: "RolId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Ventas_ClienteId",
                 table: "Ventas",
+                schema: "kiosco_schema",
                 column: "ClienteId");
 
             migrationBuilder.CreateIndex(
                 name: "IX_Ventas_UsuarioId",
                 table: "Ventas",
+                schema: "kiosco_schema",
                 column: "UsuarioId");
         }
 
@@ -607,49 +666,64 @@ namespace Kiosco.Infrastructure.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(
-                name: "DetallesIngresoMercaderia");
+                name: "DetallesIngresoMercaderia",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "DetallesVenta");
+                name: "DetallesVenta",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "MovimientosCaja");
+                name: "MovimientosCaja",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "RolPermisos");
+                name: "RolPermisos",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "Stocks");
+                name: "Stocks",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "IngresosMercaderia");
+                name: "IngresosMercaderia",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "Cajas");
+                name: "Cajas",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "Ventas");
+                name: "Ventas",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "Permisos");
+                name: "Permisos",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "Productos");
+                name: "Productos",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "Proveedores");
+                name: "Proveedores",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "Clientes");
+                name: "Clientes",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "Usuarios");
+                name: "Usuarios",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "Rubros");
+                name: "Rubros",
+                schema: "kiosco_schema");
 
             migrationBuilder.DropTable(
-                name: "Roles");
+                name: "Roles",
+                schema: "kiosco_schema");
         }
     }
 }

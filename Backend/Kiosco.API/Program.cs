@@ -45,7 +45,17 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        policy.WithOrigins("http://localhost:3000")
+        // Orígenes permitidos desde configuración (RF/RNF de despliegue):
+        //   appsettings.json        -> "Cors:AllowedOrigins": [ "http://localhost:3000" ]
+        //   Render (env var, sin tocar código):
+        //     Cors__AllowedOrigins__0 = https://<frontend>.onrender.com
+        //     Cors__AllowedOrigins__1 = http://localhost:3000
+        // Si no hay configuración, se conserva el único origen de desarrollo.
+        var origins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+            ?? new[] { "http://localhost:3000" };
+
+        // WithOrigins (nunca AllowAnyOrigin): lista explícita de orígenes.
+        policy.WithOrigins(origins)
             .AllowAnyHeader()
             .AllowAnyMethod();
     });

@@ -150,6 +150,36 @@ el funcionamiento ni es error. Los "0 advertencias" históricos corresponden a b
 incrementales; la advertencia ya existía en el HEAD `c6828b6` (verificado con build de
 revisión aislado) — es ajena a la eliminación de imágenes.
 
+**Datos semilla cargados (22/11/2026):** 10 productos (`SEMILLA-001` a `SEMILLA-010`,
+ids 15–24, rubro Golosinas) con stock de 8–24 unidades cada uno (vía
+`POST /api/Stock/ingreso`), 10 clientes (ids 7–16) y 10 proveedores (ids 5–14) en
+`kiosco_db`, creados **a través de la API real** (login de Administrador, validadores
+y permisos incluidos). Son datos de uso normal: se consultan y dan de baja desde la
+UI. **Cero cambios de código o esquema**; script de carga fuera del repositorio
+(`Temp/opencode/seed_data.mjs`).
+
+**Migración a schema propio `kiosco_schema` (22/11/2026, autorizada por el
+responsable):** para que esta base pueda compartir instancia de PostgreSQL con otro
+proyecto (futuro despliegue en Render) sin conflictos:
+
+- **BD local:** backup previo validado (`pg_dump -Fc` + restauración de prueba real
+  16/16 tablas en `Temp/opencode/backups/kiosco_db_backup_20261122.dump`, SHA256
+  `1B71C44B…`), luego `CREATE SCHEMA kiosco_schema` + **15 `ALTER TABLE … SET SCHEMA`**
+  (cero pérdida de datos: conteos = baseline, 17 FKs y 36 índices intactos verificados).
+- **`__EFMigrationsHistory` permanece en `public`** (no se movió; EF la resuelve por
+  `search_path` — `HasDefaultSchema` no afecta su ubicación, verificado en el fuente de
+  EF Core 9: sale solo de `MigrationsHistoryTable` en las options).
+- **Código (5 archivos):** `KioscoDbContext.OnModelCreating` →
+  `HasDefaultSchema("kiosco_schema")`; `20260913230009_InitialCreate.cs` →
+  `CREATE SCHEMA IF NOT EXISTS` al inicio de `Up()` + `schema:` en 15 `CreateTable`,
+  5 `InsertData`, 20 `CreateIndex`, 15 `DropTable` + `principalSchema:` en las 17 FK;
+  `InitialCreate.Designer.cs` y `KioscoDbContextModelSnapshot.cs` → `HasDefaultSchema`.
+- **Verificaciones EF:** `migrations list` → `InitialCreate` **aplicada, 0 pendientes**;
+  `has-pending-model-changes` → **False** (modelo == snapshot); script de BD nueva →
+  15 `CREATE TABLE kiosco_schema.*`, 17 `REFERENCES kiosco_schema.*`, 0 tablas en
+  `public`; build 0 errores. **No se ejecutó `database update` sobre `kiosco_db` ni se
+  tocó `kiosco_db_test`.**
+
 > Los porcentajes de esta sección son **estimaciones de la auditoría del 15/11/2026**,
 > recalculadas tras los cierres de las Etapas 0–4. Metodología: se toman las tareas
 > documentadas en `RoadMap.md` (actividades + ítems de testing de cada etapa) y se
