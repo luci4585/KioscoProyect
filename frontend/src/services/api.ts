@@ -2,6 +2,27 @@ import { getIdToken } from "@/lib/auth";
 
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5009";
 
+/**
+ * Error de API con código HTTP adjunto.
+ *
+ * Permite a los consumidores distinguir una denegación del backend
+ * (401 = usuario no autorizado, 403 = usuario deshabilitado) de un fallo
+ * transitorio de red o un error interno (500), que NO deben provocar el
+ * cierre automático de la sesión.
+ */
+export class ApiError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    // Garantiza que `err instanceof ApiError` siga siendo verdadero aunque el
+    // bundler transpilde a ES5 (si no, nunca se cerraría la sesión).
+    Object.setPrototypeOf(this, ApiError.prototype);
+  }
+}
+
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const token = await getIdToken();
 
@@ -20,7 +41,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   });
 
   if (!response.ok) {
-    throw new Error(await extractErrorMessage(response));
+    throw new ApiError(await extractErrorMessage(response), response.status);
   }
 
   return response.json();

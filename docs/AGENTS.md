@@ -143,6 +143,27 @@ código (endpoints, puerto `IStorageService`, adaptador, UI y tests). La columna
 `ImagenUrl` permanece inerte en la BD sin migración. Los pasos de imagen del smoke test
 E2E (B8–B11) quedan anulados por cambio de alcance, no pendientes.
 
+**Decisión del responsable — modelo de ACCESO PRIVADO (aprobado y ejecutado en la etapa de
+implementación posterior a la Etapa 15):** KioscoProyect **no es un sistema de acceso
+público**. Se eliminaron el **registro público** y la **recuperación de contraseña** desde la
+pantalla de inicio de sesión, junto con su lógica cliente (`signUp`, `resetPassword`) y el
+**autoaprovisionamiento** de usuarios en `GET /api/auth/me`.
+
+- **Evidencia de ejecución:** `dotnet build` 0 errores, `dotnet test` **301/301 en verde**
+  (295 previos + 6 nuevos `AuthControllerTests`), `npm run lint` 0, `npm run build` 0
+  (14/14 páginas). Archivos tocados: `AuthController.cs`, `login/page.tsx`, `auth.ts`,
+  `api.ts`, `AuthProvider.tsx` + `AuthControllerTests.cs` (nuevo).
+- **Comportamiento:** UID desconocido → **401** sin escritura; usuario deshabilitado → **403**;
+  ambos provocan cierre de sesión en el frontend. El inicio de sesión con usuarios existentes
+  y autorizados **no se modificó**.
+- **Sin cambios** en base de datos, migraciones, usuarios, roles ni permisos. Sin cambios de
+  configuración de Firebase.
+- **Pendiente (documentado, no resuelto):** (a) **alta administrativa de usuarios** por el
+  superusuario — etapa futura, no implementada; (b) **bloqueo de la creación externa de
+  cuentas en Firebase** — fase futura que requiere configuración externa y decisión separada.
+- **La documentación fue actualizada en consecuencia** (RoadMap, SDD y Base técnica) bajo
+  autorización expresa del responsable.
+
 **Estado del build (18/11/2026):** `dotnet build` (rebuild completo) queda con **1
 advertencia preexistente CS0618** (`Program.cs:65`, código de la Etapa 3,
 `GoogleCredential.FromJson`) **dejada a propósito** por decisión del responsable: no afecta
@@ -247,7 +268,9 @@ Sistema de gestión integral para kioscos (autoservicios):
 - **Backend:** C# / .NET 9 / ASP.NET Core Web API
 - **Frontend:** Next.js 16 / TypeScript / React 19 / Tailwind CSS 4
 - **Base de datos:** PostgreSQL (local, nativo en Windows)
-- **Auth:** Firebase Authentication (frontend) + Firebase Admin SDK (backend)
+- **Auth:** Firebase Authentication (frontend) + Firebase Admin SDK (backend) —
+  **acceso privado**: Firebase autentica la identidad, pero es **PostgreSQL quien decide**
+  si ese UID está autorizado para ingresar (ver "Flujo de autenticación")
 - **Arquitectura:** Hexagonal (Ports and Adapters)
 
 ## Documentos clave
@@ -386,14 +409,39 @@ frontend/
 │   └── hooks/              # Custom hooks
 ```
 
-## Flujo de autenticación
+## Flujo de autenticación (acceso privado)
 
 ```
 Next.js → Firebase Auth SDK → Firebase ID Token
     → Authorization: Bearer <token>
-    → ASP.NET Core → Firebase Admin SDK valida token
-    → Firebase UID → Usuario interno (PostgreSQL) → Roles → Permisos
+    → ASP.NET Core → Firebase Admin SDK valida token (identidad)
+    → Firebase UID → ¿existe como Usuario activo en PostgreSQL?
+        → SÍ  → Roles → Permisos → acceso según el rol
+        → NO  → HTTP 401, sin crear registros ni asignar roles
 ```
+
+**Reglas del modelo de acceso privado:**
+
+- **Firebase Authentication solo autentica** (verifica quién es). **No otorga acceso por sí
+  sola**: quien autoriza el ingreso es **PostgreSQL**, a través del usuario interno asociado
+  al UID.
+- **Sin autoaprovisionamiento.** `GET /api/auth/me` **no crea usuarios**: si el UID
+  autenticado no existe como usuario previamente autorizado, responde **401** *("Usuario no
+  autorizado. Contacte al administrador."*) y **no escribe en la base de datos ni asigna
+  roles**. Un UID deshabilitado responde **403**.
+- **Cierre de sesión en el frontend** ante 401 o 403 de `/api/auth/me` (el usuario rechazado
+  no conserva la sesión). Los fallos de red transitorios y los errores 500 **no** cierran
+  sesión.
+- **No existe registro público.** La pantalla `/login` **no ofrece** opción de registrarse ni
+  de recuperar/restablecer la contraseña: son funcionalidades **eliminadas del alcance**.
+- **Alta administrativa pendiente:** el alta de usuarios corresponderá al **superusuario
+  (rol Administrador)** en una etapa futura de gestión administrativa de usuarios, que
+  **todavía no está implementada**. No confundir con el registro público eliminado.
+- **Bloqueo de creación externa de cuentas en Firebase:** pendiente como **fase futura**
+  separada; requiere **configuración externa** fuera de este repositorio (ver "Fase 6" del
+  plan de implementación). Mientras no se implemente, una cuenta creada externamente en
+  Firebase **no puede ingresar** (el backend la rechaza), pero el alta en sí no está
+  bloqueada.
 
 ## Orden de implementación
 

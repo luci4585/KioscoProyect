@@ -47,12 +47,18 @@ El desarrollo será incremental y estará acompañado por pruebas automatizadas 
 * **Tecnología:** Firebase Auth.
 * **Responsabilidades:**
   * Login.
-  * Recuperación de contraseña.
   * Gestión de identidad externa.
   * Emisión de Firebase ID Token.
-  * Eventual verificación de email, si se decide exigirla.
+  * Eventual verificación de email, si se decide exigirla (**no implementada**).
+* **Modelo de acceso:**
+  * **Acceso privado.** Firebase Auth **solo autentica** (verifica la identidad); **PostgreSQL decide** si el UID está autorizado para ingresar.
+  * **Sin autoaprovisionamiento:** un UID sin usuario interno previamente autorizado recibe **HTTP 401 y no se crea ningún registro**. Usuario deshabilitado → **HTTP 403**.
+  * **No existe registro público** ni **recuperación de contraseña** en la aplicación (ambos eliminados del alcance).
+* **Fuera de la aplicación (documentado por separado):**
+  * El **alta administrativa de usuarios** corresponde al superusuario y está **pendiente** (etapa futura de gestión administrativa).
+  * El **bloqueo de la creación externa de cuentas** en Firebase es una **fase futura** que requiere **configuración externa** (no forma parte de este repositorio).
 
-> **Regla de Negocio:** Firebase Auth no debe reemplazar el modelo de usuarios interno del sistema. Su única función es la de un proveedor de identidad (IDP).
+> **Regla de Negocio:** Firebase Auth no debe reemplazar el modelo de usuarios interno del sistema. Su única función es la de un proveedor de identidad (IDP) — **y no otorga acceso por sí mismo**.
 
 ### 2.5 Autorización Interna
 La autorización real del sistema se manejará en **PostgreSQL** y **ASP.NET Core**. Firebase identifica al usuario, pero el backend decide qué puede hacer.

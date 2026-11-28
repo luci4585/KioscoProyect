@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from "react";
 import { User } from "firebase/auth";
 import { onAuthStateChange } from "@/lib/auth";
-import { api } from "@/services/api";
+import { api, ApiError } from "@/services/api";
 
 export interface AuthUser {
   id: number;
@@ -38,9 +38,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (fbUser) {
         try {
-          const me = await api.get<AuthUser & { esNuevo: boolean }>("/api/auth/me");
+          const me = await api.get<AuthUser>("/api/auth/me");
           setUser(me);
-        } catch {
+        } catch (err) {
+          // Acceso privado: el backend rechaza a los usuarios no autorizados.
+          // 401 → UID inexistente / no autorizado en PostgreSQL.
+          // 403 → usuario deshabilitado (baja lógica, RF-005).
+          // En ambos casos se cierra la sesión de Firebase para que no
+          // conserve acceso a la aplicación.
+          // Los fallos transitorios de red y los errores internos (500)
+          // NO provocan el cierre de sesión.
+          if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+            const { signOut: fbSignOut } = await import("@/lib/auth");
+            await fbSignOut();
+            setFirebaseUser(null);
+          }
           setUser(null);
         }
       } else {

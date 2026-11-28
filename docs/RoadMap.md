@@ -41,8 +41,10 @@ El objetivo es construir el sistema progresivamente, manteniendo en todo momento
 
 ### 2.4 Autenticación
 * **Tecnología:** Firebase Auth
-* **Responsabilidades:** Login, recuperación de contraseña, gestión de identidad externa, emisión de Firebase ID Token y eventual verificación de email.
+* **Responsabilidades:** Login, gestión de identidad externa, emisión de Firebase ID Token y eventual verificación de email.
 * **Regla:** Firebase Auth no reemplaza el modelo de usuarios interno del sistema.
+* **Modelo de acceso:** **acceso privado** — Firebase Auth *autentica* (verifica la identidad), pero **PostgreSQL decide** si el UID está autorizado para ingresar. Un UID sin usuario interno previamente autorizado es **rechazado (401) sin autoaprovisionamiento**. **No existe registro público ni recuperación de contraseña desde la aplicación.**
+* **Fuera de alcance en la aplicación (documentado aparte):** el alta de usuarios será **administrativa** (superusuario) en una etapa futura; el bloqueo de la *creación externa* de cuentas en Firebase corresponde a una **fase futura con configuración externa**.
 
 ### 2.5 Autorización Interna
 * La autorización real del sistema se manejará en **PostgreSQL** y **ASP.NET Core**.
@@ -168,7 +170,6 @@ Implementar acceso seguro.
 - Firebase Admin SDK.
 - Login.
 - Logout.
-- Recuperación de contraseña.
 - Firebase ID Token.
 - Usuario interno.
 - Roles.
@@ -176,6 +177,17 @@ Implementar acceso seguro.
 - Superusuario (rol Administrador): acceso completo a todas las funciones del sistema (control de roles, usuarios y gestión general).
 - Rol vendedor (Empleado): acceso a las opciones básicas del sistema.
 - Protección de endpoints.
+
+> **Nota — acceso privado (decisión del responsable, posterior al cierre de la Etapa 3):**
+> se **eliminó del alcance** la *recuperación de contraseña* y **no se contempla** un
+> *registro público*: la pantalla de inicio de sesión solo permite iniciar sesión. El
+> **alta de usuarios es administrativa** (superusuario) y se implementará en una etapa
+> futura de gestión administrativa de usuarios, **todavía pendiente**. No confundir con el
+> registro público eliminado. El bloqueo de la *creación externa* de cuentas en Firebase
+> corresponde a una **fase futura con configuración externa**.
+>
+> El inicio de sesión, el logout, el ID Token, el usuario interno, los roles, los permisos y
+> la protección de endpoints **se conservan sin cambios**.
 
 ### Testing
 
@@ -526,6 +538,17 @@ Revisar:
 - Permisos Firebase.
 - Código duplicado.
 - Organización.
+
+> **Resultado sobre "Autenticación" (acceso privado):** se eliminó el registro público y la
+> recuperación de contraseña de la pantalla de login, y se eliminó el autoaprovisionamiento
+> de usuarios en el backend (UID desconocido → 401 sin escritura). Verificado con build,
+> 301/301 tests, lint y build de frontend en verde.
+>
+> **Pendientes documentados, fuera de esta etapa:**
+> 1. **Gestión administrativa de usuarios** (alta, edición, baja y asignación de roles por
+>    el superusuario) — **etapa futura, no implementada**.
+> 2. **Bloqueo de la creación externa de cuentas en Firebase** — **fase futura** que
+>    requiere **configuración externa** fuera de este repositorio (no es un cambio de código).
 
 ---
 

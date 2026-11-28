@@ -38,6 +38,15 @@ El usuario deberá proporcionar, como mínimo:
 
 La autenticación será gestionada mediante Firebase Authentication.
 
+> **Nota (acceso privado):** solo pueden iniciar sesión los usuarios **previamente creados y
+> autorizados** por el superusuario. Firebase Authentication **autentica** la identidad, pero
+> es **PostgreSQL quien autoriza** el ingreso: un UID sin usuario interno previamente
+> autorizado es **rechazado (HTTP 401) sin autoaprovisionamiento** — no se crea ningún
+> registro ni se asigna ningún rol.
+>
+> La pantalla de inicio de sesión **no ofrece** registro de cuentas ni recuperación de
+> contraseña (ambos fuera de alcance). Ver **RNF-028** y **§31.4**.
+
 ### RF-002 — Cierre de sesión
 
 El sistema deberá permitir al usuario cerrar su sesión de manera segura.
@@ -57,6 +66,17 @@ Para cada usuario se deberán almacenar datos básicos como:
 - Firebase UID.
 
 Las credenciales de autenticación deberán ser gestionadas mediante Firebase Authentication.
+
+> **Aclaración (acceso privado):** este requisito es de **alta administrativa** — el usuario
+> lo realiza el **superusuario (rol Administrador)** para dar de alta a sus trabajadores.
+> **No es un registro público ni auto-servido**: el sistema **no ofrece** en la pantalla de
+> inicio de sesión ninguna opción de crear una cuenta por cuenta propia. El mecanismo
+> concreto de creación (interfaz y/o endpoint administrativo) corresponde a la **etapa
+> futura de gestión administrativa de usuarios, todavía pendiente**.
+>
+> Hasta esa etapa no existe una vía administrativa dentro de la aplicación; el alta se
+> realiza por mecanismos manuales. **El registro público fue eliminado y no se
+> reintroducirá.**
 
 ### RF-004 — Modificación de usuarios
 
@@ -794,7 +814,18 @@ La gestión de credenciales deberá delegarse a Firebase Authentication.
 
 ### RNF-028 — Recuperación de contraseña
 
-La recuperación de contraseña deberá gestionarse mediante los mecanismos proporcionados por Firebase Authentication.
+La aplicación **no ofrece recuperación ni restablecimiento de contraseña** desde la pantalla
+de inicio de sesión: la opción fue **eliminada del alcance** por decisión del responsable
+(modelo de acceso privado).
+
+La gestión de credenciales permanece delegada a Firebase Authentication para el **inicio de
+sesión**. El restablecimiento de credenciales, cuando corresponda, será responsabilidad del
+**superusuario** (gestión administrativa de usuarios, etapa futura) y **no del usuario
+final** a través de la aplicación.
+
+> **Relación con el resto de la documentación:** RF-001 (inicio de sesión) y RNF-027
+> (contraseñas) **no cambian**. Este requisito reemplaza la formulación anterior que
+> remitía a los mecanismos de Firebase para la recuperación.
 
 ### RNF-029 — Usuario interno
 
@@ -1665,15 +1696,26 @@ Los identificadores principales serán `int` autoincrementales mediante Identity
 
 Firebase Authentication será responsable de:
 
-- Registro.
 - Login.
 - Logout.
-- Recuperación de contraseña.
 - Identificación externa.
 - Emisión de Firebase ID Token.
 - Verificación de identidad.
 
 No reemplazará al modelo de usuarios interno.
+
+**Modelo de acceso privado:** Firebase Authentication **solo autentica** la identidad. Quién
+**autoriza el ingreso** es el usuario interno en **PostgreSQL**: si el UID autenticado no
+existe como usuario previamente autorizado, la API responde **401 sin crear registros ni
+asignar roles** (sin autoaprovisionamiento); si existe pero está deshabilitado, responde
+**403**. Por lo tanto, **no** le corresponde a Firebase el registro de usuarios ni la
+recuperación de contraseña — ambas funciones están **fuera de la aplicación**.
+
+- El **registro de usuarios** es un alta **administrativa** a cargo del superusuario
+  (**RF-003**), implementada en una **etapa futura pendiente**.
+- La **recuperación de contraseña** está **eliminada del alcance** (**RNF-028**).
+- El bloqueo de la **creación externa** de cuentas en Firebase corresponde a una **fase
+  futura con configuración externa**, fuera del repositorio.
 
 ---
 
@@ -1936,12 +1978,18 @@ Implementar acceso seguro.
 - Firebase Admin SDK.
 - Login.
 - Logout.
-- Recuperación de contraseña.
 - Firebase ID Token.
 - Usuario interno.
 - Roles.
 - Permisos.
 - Protección de endpoints.
+
+> **Nota (acceso privado):** la *recuperación de contraseña* fue **eliminada del alcance**
+> (RNF-028) y **no existe registro público** en la pantalla de login. El **inicio de sesión,
+> el logout, el ID Token, el usuario interno, los roles, los permisos y la protección de
+> endpoints se conservan sin cambios**. El alta de usuarios es **administrativa** y
+> corresponde a la **etapa futura de gestión administrativa de usuarios, pendiente**
+> (RF-003). Ver también §31.4.
 
 ### Testing
 
