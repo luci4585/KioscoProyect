@@ -17,7 +17,7 @@
 
 ## 1. Objetivo
 
-Definir las funcionalidades que deberá proporcionar el Sistema de Gestión de Kiosco para permitir la administración integral del negocio, incluyendo la gestión de usuarios y autenticación, productos, rubros, stock, clientes, proveedores, ingreso de mercadería, ventas, caja e informes.
+Definir las funcionalidades que deberá proporcionar el Sistema de Gestión de Kiosco para permitir la administración integral del negocio, incluyendo la gestión de usuarios y autenticación, productos, rubros, stock, clientes, proveedores, compra de mercadería, ventas, caja e informes.
 
 El sistema deberá permitir registrar, consultar, modificar y controlar la información de las distintas áreas, automatizar procesos como la actualización de stock y el cálculo de ventas, ingresos, egresos y ganancias, y generar informes diarios e históricos que permitan conocer el estado económico del negocio, incluyendo el monto inicial y final de caja, las ventas realizadas, los costos y las ganancias obtenidas.
 
@@ -283,21 +283,21 @@ El sistema deberá permitir deshabilitar proveedores que ya no trabajen con el k
 
 ## 8. Gestión de mercadería
 
-### RF-036 — Registro de ingreso de mercadería
+### RF-036 — Registro de compra de mercadería
 
-El sistema deberá permitir registrar el ingreso de mercadería proveniente de proveedores.
+El sistema deberá permitir registrar la compra de mercadería proveniente de proveedores.
 
 ### RF-037 — Asociación de mercadería con proveedor
 
-El sistema deberá permitir asociar cada ingreso de mercadería con el proveedor correspondiente.
+El sistema deberá permitir asociar cada compra de mercadería con el proveedor correspondiente.
 
-### RF-038 — Actualización de stock por ingreso
+### RF-038 — Actualización de stock por compra
 
-Al registrar un ingreso de mercadería, el sistema deberá incrementar automáticamente el stock de los productos correspondientes.
+Al registrar una compra de mercadería, el sistema deberá incrementar automáticamente el stock de los productos correspondientes.
 
 ### RF-039 — Registro de costo de mercadería
 
-El sistema deberá permitir registrar el costo de adquisición de los productos ingresados.
+El sistema deberá permitir registrar el costo de adquisición de los productos comprados.
 
 ---
 
@@ -531,7 +531,7 @@ Como mínimo, se deberá prever la posibilidad de exportar:
 - Ventas.
 - Stock.
 - Movimientos de caja.
-- Ingresos de mercadería.
+- Compras de mercadería.
 - Informes diarios.
 - Ganancias por período.
 
@@ -1099,7 +1099,7 @@ Se deberá prever la exportación de:
 - Productos.
 - Stock.
 - Movimientos de caja.
-- Ingresos de mercadería.
+- Compras de mercadería.
 - Informes diarios.
 - Ganancias por período.
 
@@ -2088,7 +2088,7 @@ Validar:
 
 ---
 
-## 33.9 Etapa 8 — Ingreso de mercadería
+## 33.9 Etapa 8 — Compras
 
 ### Objetivo
 
@@ -2096,7 +2096,7 @@ Registrar mercadería proveniente de proveedores.
 
 ### Actividades
 
-- Crear ingreso.
+- Crear compra.
 - Asociar proveedor.
 - Agregar productos.
 - Registrar cantidades.
@@ -2105,7 +2105,7 @@ Registrar mercadería proveniente de proveedores.
 
 ### Tests
 
-Verificar que el ingreso actualice correctamente el stock.
+Verificar que la compra actualice correctamente el stock.
 
 ---
 
@@ -2217,7 +2217,7 @@ Comprobar el funcionamiento conjunto.
 ```text
 Proveedor
     ↓
-Ingreso de mercadería
+Compra de mercadería
     ↓
 Actualización de stock
     ↓
@@ -2259,7 +2259,7 @@ Consultar producto
 ```text
 Crear proveedor
 ↓
-Registrar ingreso
+Registrar compra
 ↓
 Agregar productos
 ↓
@@ -2409,7 +2409,7 @@ CLIENTES / PROVEEDORES
      ↓
 STOCK
      ↓
-INGRESO DE MERCADERÍA
+COMPRA DE MERCADERÍA
      ↓
 VENTAS
      ↓

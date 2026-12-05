@@ -49,7 +49,7 @@ export default function IngresosPage() {
       setIngresos(data);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error al cargar los ingresos");
+      setError(err instanceof Error ? err.message : "Error al cargar las compras");
     } finally {
       setLoading(false);
     }
@@ -62,7 +62,7 @@ export default function IngresosPage() {
       .get<IngresoMercaderia[]>("/api/IngresosMercaderia")
       .then(setIngresos)
       .catch((err) =>
-        setError(err instanceof Error ? err.message : "Error al cargar los ingresos")
+        setError(err instanceof Error ? err.message : "Error al cargar las compras")
       )
       .finally(() => setLoading(false));
     api
@@ -129,12 +129,12 @@ export default function IngresosPage() {
         observaciones: form.observaciones.trim() || null,
         detalles,
       });
-      setInfo("Ingreso de mercadería registrado. Stock actualizado correctamente.");
+      setInfo("Compra de mercadería registrada. Stock actualizado correctamente.");
       closeForm();
       await loadIngresos();
       setTimeout(() => setInfo(null), 3000);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Error al registrar el ingreso");
+      setFormError(err instanceof Error ? err.message : "Error al registrar la compra");
     } finally {
       setSaving(false);
     }
@@ -155,16 +155,16 @@ export default function IngresosPage() {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h1 className="text-2xl font-bold text-gray-800">Ingresos de mercadería</h1>
+        <h1 className="text-2xl font-bold text-gray-800">Compras de mercadería</h1>
         <button
           onClick={openCreate}
           className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors text-sm"
         >
-          Nuevo ingreso
+          Nueva compra
         </button>
       </div>
 
-      {loading && <p className="text-gray-600">Cargando ingresos...</p>}
+      {loading && <p className="text-gray-600">Cargando compras...</p>}
 
       {error && (
         <p className="text-red-600 bg-red-50 border border-red-200 rounded-md p-3 mb-4">
@@ -181,7 +181,7 @@ export default function IngresosPage() {
       {/* Formulario de alta (RF-036 a RF-039) */}
       {showForm && (
         <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
-          <h2 className="text-lg font-semibold text-gray-800 mb-3">Nuevo ingreso de mercadería</h2>
+          <h2 className="text-lg font-semibold text-gray-800 mb-3">Nueva compra de mercadería</h2>
 
           {formError && (
             <p className="text-red-600 bg-red-50 border border-red-200 rounded-md p-3 mb-3 text-sm">
@@ -224,7 +224,7 @@ export default function IngresosPage() {
             </div>
           </div>
 
-          <p className="text-sm font-medium text-gray-700 mb-2">Productos del ingreso *</p>
+          <p className="text-sm font-medium text-gray-700 mb-2">Productos de la compra *</p>
           <div className="space-y-2 mb-3">
             {form.detalles.map((d, i) => (
               <div key={i} className="flex flex-wrap items-end gap-2 border border-gray-200 rounded-md p-2">
@@ -278,7 +278,7 @@ export default function IngresosPage() {
                   onClick={() => removeDetalle(i)}
                   disabled={form.detalles.length === 1}
                   className="px-2 py-1.5 text-sm text-red-600 hover:text-red-800 disabled:opacity-40"
-                  title="Quitar producto del ingreso"
+                  title="Quitar producto de la compra"
                 >
                   Quitar
                 </button>
@@ -299,7 +299,7 @@ export default function IngresosPage() {
               disabled={saving}
               className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors text-sm disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {saving ? "Registrando..." : "Registrar ingreso"}
+              {saving ? "Registrando..." : "Registrar compra"}
             </button>
             <button
               onClick={closeForm}
@@ -317,7 +317,7 @@ export default function IngresosPage() {
         <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-lg font-semibold text-gray-800">
-              Ingreso #{detalle.id} — {detalle.proveedorNombre}
+              Compra #{detalle.id} — {detalle.proveedorNombre}
             </h2>
             <button
               onClick={() => setDetalle(null)}
@@ -356,7 +356,7 @@ export default function IngresosPage() {
       )}
 
       {!loading && !error && ingresos.length === 0 && (
-        <p className="text-gray-600">No hay ingresos de mercadería registrados.</p>
+        <p className="text-gray-600">No hay compras de mercadería registradas.</p>
       )}
 
       {!loading && ingresos.length > 0 && (

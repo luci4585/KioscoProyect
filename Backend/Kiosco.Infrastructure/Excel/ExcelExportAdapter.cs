@@ -139,7 +139,7 @@ public class ExcelExportAdapter : IExcelExportService
             Money(d.Cantidad * d.CostoUnitario),
             i.Observaciones ?? ""
         }));
-        return Build("Ingresos de mercadería", titulo,
+        return Build("Compras de mercadería", titulo,
             new[] { "Ingreso", "Fecha", "Proveedor", "Producto", "Cantidad", "Costo unitario", "Subtotal", "Observaciones" },
             rows);
     }

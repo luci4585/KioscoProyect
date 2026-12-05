@@ -46,14 +46,14 @@ Proyecto en **implementación activa**. Última auditoría de estado: **18/11/20
   403 sin permiso, contra Firebase/PostgreSQL). RF-024/RF-025 (actualización automática
   por ventas) ya operativa en `VentaService`, verificable en la Etapa 9. **Cierre
   autorizado por el responsable el 18/11/2026.**
-- **Etapa 8 (Ingreso de mercadería) ✅ cerrada (18/11/2026):** registro de ingresos de
+- **Etapa 8 (Compras) ✅ cerrada (18/11/2026):** registro de compras a
   proveedores (RF-036) con asociación de proveedor (RF-037), detalles con cantidades y
   costos de adquisición (RF-039) e **incremento automático de stock (RF-038 — test
   central: 0+12=12, acumulativo 12+3=15)**, rollback con stock intacto ante proveedor
   inexistente (404), validador nuevo invocado, permiso existente `stock.gestionar`
-  (cero migraciones), frontend `/ingresos` con detalle de ingresos y link en el Sidebar,
+  (cero migraciones), frontend `/ingresos` (apartado «Compras») con detalle de compras y link en el Sidebar,
   **23 tests nuevos (187/187 en verde)** y smoke test E2E real **17/17 pasos** (403 sin
-  permiso, validaciones 400, contra Firebase/PostgreSQL). El alta devuelve el ingreso con
+  permiso, validaciones 400, contra Firebase/PostgreSQL). El alta devuelve la compra con
   proveedor y productos resueltos (fix aplicado por el propio E2E). **Cierre autorizado
   por el responsable el 18/11/2026.**
 - **Etapa 9 (Ventas) ✅ cerrada (18/11/2026):** proceso completo de comercialización
@@ -94,7 +94,7 @@ Proyecto en **implementación activa**. Última auditoría de estado: **18/11/20
 - **Etapa 12 (Integración general) ✅ cerrada (18/11/2026):** comprobación del
   funcionamiento conjunto (RoadMap §15) — el **flujo principal completo de 8 eslabones
   ejecutado de punta a punta en una sola corrida (14/14 pasos OK)**: proveedor →
-  ingreso de mercadería (RF-036/037/039) → actualización de stock 0+10=10 (RF-038) →
+  compra de mercadería (RF-036/037/039) → actualización de stock 0+10=10 (RF-038) →
   producto disponible (RF-016/021) → venta 300 (RF-040/042/043) → descuento 10−2=8
   (RF-047) → movimiento de caja +300 con saldo 1300 (RF-053) → cierre con diferencia 0
   (RF-056/057) → informe diario consistente (RF-064/065/067: ganancia 130, caja 1300
@@ -105,7 +105,7 @@ Proyecto en **implementación activa**. Última auditoría de estado: **18/11/20
   escenarios completos del RoadMap §16 ejecutados contra PostgreSQL de testing real**
   (base dedicada `kiosco_db_test`, recreada por test con la migración de producción —
   SDD §27.3): Escenario 1 Producto (rubro → producto → stock → consulta), Escenario 2
-  Mercadería (proveedor → ingreso con costos → stock 0+5=5), Escenario 3 Venta (caja →
+  Mercadería (proveedor → compra con costos → stock 0+5=5), Escenario 3 Venta (caja →
   cliente → venta 200 → stock 8 → movimiento RF-053 → saldo 1200) y Escenario 4 Cierre
   (450 ingresos − 100 egresos → saldo 1350 → cierre diferencia 0 → informe diario
   consistente RF-079), con assert explícito del proveedor Npgsql. **4 tests nuevos
@@ -224,8 +224,8 @@ proyecto (futuro despliegue en Render) sin conflictos:
   139/139 tests en verde.
 - **Etapa 7 (Stock): ✅ CERRADA (18/11/2026).** RoadMap §10 — consulta, ingreso, egreso,
   stock mínimo, alertas y actualización automática. E2E real 17/17; 164/164 tests en verde.
-- **Etapa 8 (Ingreso de mercadería): ✅ CERRADA (18/11/2026).** RoadMap §11 — creación
-  de ingresos, asociación con proveedor, cantidades, costos y actualización de stock.
+- **Etapa 8 (Compras): ✅ CERRADA (18/11/2026).** RoadMap §11 — creación
+  de compras, asociación con proveedor, cantidades, costos y actualización de stock.
   E2E real 17/17; 187/187 tests en verde.
 - **Etapa 9 (Ventas): ✅ CERRADA (18/11/2026).** RoadMap §12 — creación de ventas,
   cálculos, cliente, vendedor, stock automático, consulta, detalle y anulación.
@@ -451,7 +451,7 @@ Cadena de dependencias clave:
 
 ```
 Preparación → DB Design → Arquitectura Backend → Auth → Rubros → Productos
-→ Clientes/Proveedores → Stock → Ingreso Mercadería → Ventas → Caja
+→ Clientes/Proveedores → Stock → Compras → Ventas → Caja
 → Informes → Integración → Testing Completo → Seguridad → Docs → Entrega
 ```
 

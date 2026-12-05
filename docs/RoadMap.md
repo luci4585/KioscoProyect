@@ -286,7 +286,7 @@ Validar:
 
 ---
 
-## 11. Etapa 8 — Ingreso de mercadería
+## 11. Etapa 8 — Compras
 
 ### Objetivo
 
@@ -294,7 +294,7 @@ Registrar mercadería proveniente de proveedores.
 
 ### Actividades
 
-- Crear ingreso.
+- Crear compra.
 - Asociar proveedor.
 - Agregar productos.
 - Registrar cantidades.
@@ -303,7 +303,7 @@ Registrar mercadería proveniente de proveedores.
 
 ### Tests
 
-Verificar que el ingreso actualice correctamente el stock.
+Verificar que la compra actualice correctamente el stock.
 
 ---
 
@@ -415,7 +415,7 @@ Comprobar el funcionamiento conjunto.
 ```text
 Proveedor
     ↓
-Ingreso de mercadería
+Compra de mercadería
     ↓
 Actualización de stock
     ↓
@@ -457,7 +457,7 @@ Consultar producto
 ```text
 Crear proveedor
 ↓
-Registrar ingreso
+Registrar compra
 ↓
 Agregar productos
 ↓
@@ -618,7 +618,7 @@ CLIENTES / PROVEEDORES
      ↓
 STOCK
      ↓
-INGRESO DE MERCADERÍA
+COMPRA DE MERCADERÍA
      ↓
 VENTAS
      ↓

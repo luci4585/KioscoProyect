@@ -26,7 +26,7 @@ const EXPORTACIONES = [
   { tipo: "productos", label: "Productos" },
   { tipo: "stock", label: "Stock" },
   { tipo: "movimientos-caja", label: "Movimientos de caja" },
-  { tipo: "ingresos-mercaderia", label: "Ingresos de mercadería" },
+  { tipo: "ingresos-mercaderia", label: "Compras de mercadería" },
   { tipo: "informes-diarios", label: "Informes diarios" },
   { tipo: "ganancias", label: "Ganancias por período" },
 ];
