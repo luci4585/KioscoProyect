@@ -13,6 +13,21 @@ public class ProductoDto
     public int StockActual { get; set; }
     public int StockMinimo { get; set; }
     public bool Activo { get; set; }
+
+    // Relación N:M producto ↔ proveedor (tabla "ProductoProveedor") con el
+    // precio de compra pactado por proveedor. PrecioCompra null = vacío.
+    public List<ProveedorPrecioDto> ProveedorPrecios { get; set; } = new();
+}
+
+/// <summary>
+/// Asociación producto ↔ proveedor con su precio de compra.
+/// <c>PrecioCompra</c> nullable: vacío = sin precio cargado (se usa el costo
+/// del producto). Un 0 no es un precio válido.
+/// </summary>
+public class ProveedorPrecioDto
+{
+    public int ProveedorId { get; set; }
+    public decimal? PrecioCompra { get; set; }
 }
 
 public class ProductoCreateDto
@@ -24,6 +39,10 @@ public class ProductoCreateDto
     public decimal PrecioVenta { get; set; }
     public decimal Costo { get; set; }
     public int StockMinimo { get; set; }
+
+    // Proveedores que ofrecen el producto y su precio de compra. Opcional:
+    // vacío = sin asociar todavía.
+    public List<ProveedorPrecioDto> ProveedorPrecios { get; set; } = new();
 }
 
 public class ProductoUpdateDto
@@ -35,4 +54,8 @@ public class ProductoUpdateDto
     public decimal PrecioVenta { get; set; }
     public decimal Costo { get; set; }
     public int StockMinimo { get; set; }
+
+    // Relación N:M: al actualizar se reemplaza la colección completa
+    // (asociaciones y precios por proveedor).
+    public List<ProveedorPrecioDto> ProveedorPrecios { get; set; } = new();
 }

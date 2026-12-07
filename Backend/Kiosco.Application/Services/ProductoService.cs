@@ -12,15 +12,45 @@ public class ProductoService : IProductoService
     private readonly IProductoRepository _productoRepository;
     private readonly IRubroRepository _rubroRepository;
     private readonly IStockRepository _stockRepository;
+    private readonly IProveedorRepository _proveedorRepository;
 
     public ProductoService(
         IProductoRepository productoRepository,
         IRubroRepository rubroRepository,
-        IStockRepository stockRepository)
+        IStockRepository stockRepository,
+        IProveedorRepository proveedorRepository)
     {
         _productoRepository = productoRepository;
         _rubroRepository = rubroRepository;
         _stockRepository = stockRepository;
+        _proveedorRepository = proveedorRepository;
+    }
+
+    /// <summary>
+    /// Construye y valida las filas de unión producto ↔ proveedor con su
+    /// precio de compra. Proveedor inexistente → 404; precio 0 o negativo →
+    /// 400 (BusinessRuleException). Precio vacío (null) = permitido.
+    /// </summary>
+    private async Task<List<ProductoProveedor>> BuildProveedoresAsync(
+        List<ProveedorPrecioDto> proveedorPrecios)
+    {
+        var filas = new List<ProductoProveedor>();
+        foreach (var item in proveedorPrecios)
+        {
+            if (!await _proveedorRepository.ExistsAsync(item.ProveedorId))
+                throw new EntityNotFoundException(nameof(Proveedor), item.ProveedorId);
+
+            if (item.PrecioCompra.HasValue && item.PrecioCompra.Value <= 0)
+                throw new BusinessRuleException(
+                    "El precio de compra debe ser mayor a cero o quedar vacío.");
+
+            filas.Add(new ProductoProveedor
+            {
+                ProveedoresId = item.ProveedorId,
+                PrecioCompra = item.PrecioCompra
+            });
+        }
+        return filas;
     }
 
     public async Task<IEnumerable<ProductoDto>> GetAllAsync()
@@ -64,7 +94,9 @@ public class ProductoService : IProductoService
             RubroId = dto.RubroId,
             PrecioVenta = dto.PrecioVenta,
             Costo = dto.Costo,
-            StockMinimo = dto.StockMinimo
+            StockMinimo = dto.StockMinimo,
+            // Relación N:M: vacío = sin proveedores asignados todavía.
+            ProductoProveedores = await BuildProveedoresAsync(dto.ProveedorPrecios)
         };
 
         var created = await _productoRepository.CreateAsync(producto);
@@ -98,6 +130,10 @@ public class ProductoService : IProductoService
         producto.PrecioVenta = dto.PrecioVenta;
         producto.Costo = dto.Costo;
         producto.StockMinimo = dto.StockMinimo;
+        // Relación N:M: se reemplaza la colección completa (asociaciones y
+        // precios por proveedor; la navegación viene cargada desde
+        // GetByIdAsync, así EF calcula el alta y la baja).
+        producto.ProductoProveedores = await BuildProveedoresAsync(dto.ProveedorPrecios);
 
         await _productoRepository.UpdateAsync(producto);
     }

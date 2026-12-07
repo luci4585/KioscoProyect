@@ -17,10 +17,9 @@ namespace Kiosco.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "9.0.20")
+                .HasDefaultSchema("kiosco_schema")
+                .HasAnnotation("ProductVersion", "9.0.23")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
-
-            modelBuilder.HasDefaultSchema("kiosco_schema");
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
@@ -71,7 +70,7 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasIndex("UsuarioCierreId");
 
-                    b.ToTable("Cajas");
+                    b.ToTable("Cajas", "kiosco_schema");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.Cliente", b =>
@@ -119,7 +118,7 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Clientes");
+                    b.ToTable("Clientes", "kiosco_schema");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.DetalleIngresoMercaderia", b =>
@@ -148,7 +147,7 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasIndex("ProductoId");
 
-                    b.ToTable("DetallesIngresoMercaderia");
+                    b.ToTable("DetallesIngresoMercaderia", "kiosco_schema");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.DetalleVenta", b =>
@@ -180,7 +179,7 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasIndex("VentaId");
 
-                    b.ToTable("DetallesVenta");
+                    b.ToTable("DetallesVenta", "kiosco_schema");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.IngresoMercaderia", b =>
@@ -214,7 +213,7 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasIndex("ProveedorId");
 
-                    b.ToTable("IngresosMercaderia");
+                    b.ToTable("IngresosMercaderia", "kiosco_schema");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.MovimientoCaja", b =>
@@ -267,7 +266,7 @@ namespace Kiosco.Infrastructure.Migrations
                     b.HasIndex("VentaId")
                         .IsUnique();
 
-                    b.ToTable("MovimientosCaja");
+                    b.ToTable("MovimientosCaja", "kiosco_schema");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.Permiso", b =>
@@ -304,7 +303,7 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Permisos");
+                    b.ToTable("Permisos", "kiosco_schema");
 
                     b.HasData(
                         new
@@ -525,7 +524,25 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasIndex("RubroId");
 
-                    b.ToTable("Productos");
+                    b.ToTable("Productos", "kiosco_schema");
+                });
+
+            modelBuilder.Entity("Kiosco.Domain.Entities.ProductoProveedor", b =>
+                {
+                    b.Property<int>("ProductosId")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("ProveedoresId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal?>("PrecioCompra")
+                        .HasColumnType("numeric(18,2)");
+
+                    b.HasKey("ProductosId", "ProveedoresId");
+
+                    b.HasIndex("ProveedoresId");
+
+                    b.ToTable("ProductoProveedor", "kiosco_schema");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.Proveedor", b =>
@@ -568,7 +585,7 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Proveedores");
+                    b.ToTable("Proveedores", "kiosco_schema");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.Rol", b =>
@@ -600,7 +617,7 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Roles");
+                    b.ToTable("Roles", "kiosco_schema");
 
                     b.HasData(
                         new
@@ -641,7 +658,7 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasIndex("PermisoId");
 
-                    b.ToTable("RolPermisos");
+                    b.ToTable("RolPermisos", "kiosco_schema");
 
                     b.HasData(
                         new
@@ -865,7 +882,7 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.ToTable("Rubros");
+                    b.ToTable("Rubros", "kiosco_schema");
 
                     b.HasData(
                         new
@@ -954,7 +971,7 @@ namespace Kiosco.Infrastructure.Migrations
                     b.HasIndex("ProductoId")
                         .IsUnique();
 
-                    b.ToTable("Stocks");
+                    b.ToTable("Stocks", "kiosco_schema");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.Usuario", b =>
@@ -1015,7 +1032,7 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasIndex("RolId");
 
-                    b.ToTable("Usuarios");
+                    b.ToTable("Usuarios", "kiosco_schema");
 
                     b.HasData(
                         new
@@ -1075,7 +1092,7 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.HasIndex("UsuarioId");
 
-                    b.ToTable("Ventas");
+                    b.ToTable("Ventas", "kiosco_schema");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.Caja", b =>
@@ -1181,6 +1198,25 @@ namespace Kiosco.Infrastructure.Migrations
                     b.Navigation("Rubro");
                 });
 
+            modelBuilder.Entity("Kiosco.Domain.Entities.ProductoProveedor", b =>
+                {
+                    b.HasOne("Kiosco.Domain.Entities.Producto", "Producto")
+                        .WithMany("ProductoProveedores")
+                        .HasForeignKey("ProductosId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Kiosco.Domain.Entities.Proveedor", "Proveedor")
+                        .WithMany("ProductoProveedores")
+                        .HasForeignKey("ProveedoresId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Producto");
+
+                    b.Navigation("Proveedor");
+                });
+
             modelBuilder.Entity("Kiosco.Domain.Entities.RolPermiso", b =>
                 {
                     b.HasOne("Kiosco.Domain.Entities.Permiso", "Permiso")
@@ -1265,6 +1301,8 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.Navigation("DetallesVenta");
 
+                    b.Navigation("ProductoProveedores");
+
                     b.Navigation("Stock")
                         .IsRequired();
                 });
@@ -1272,6 +1310,8 @@ namespace Kiosco.Infrastructure.Migrations
             modelBuilder.Entity("Kiosco.Domain.Entities.Proveedor", b =>
                 {
                     b.Navigation("IngresosMercaderia");
+
+                    b.Navigation("ProductoProveedores");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.Rol", b =>

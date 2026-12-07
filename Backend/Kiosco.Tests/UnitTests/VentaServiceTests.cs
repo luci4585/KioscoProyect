@@ -175,6 +175,53 @@ public class VentaServiceTests : IDisposable
         stock.Cantidad.Should().Be(1, "el stock no debe modificarse");
     }
 
+    [Fact]
+    public async Task CreateAsync_DosLineasMismoProducto_DentroDelStock_Ok()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var productoId = await SeedProductoAsync(stockCantidad: 10);
+
+        var venta = await _service.CreateAsync(new VentaCreateDto
+        {
+            MetodoPago = "Efectivo",
+            Detalles = new List<DetalleVentaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 6 },
+                new() { ProductoId = productoId, Cantidad = 4 }
+            }
+        }, usuarioId);
+
+        venta.Detalles.Should().HaveCount(2);
+        var stock = await _context.Stocks.FirstAsync(s => s.ProductoId == productoId);
+        stock.Cantidad.Should().Be(0, "10 − (6 + 4): la suma dentro del stock se permite");
+    }
+
+    [Fact]
+    public async Task CreateAsync_DosLineasMismoProducto_AcumuladoSuperaStock_NoPersiste()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var productoId = await SeedProductoAsync(stockCantidad: 8);
+
+        // Cada línea por separado entraría (5 ≤ 8) pero la suma 10 supera el
+        // stock: sin la validación agrupada el stock quedaría en −2.
+        var act = () => _service.CreateAsync(new VentaCreateDto
+        {
+            MetodoPago = "Efectivo",
+            Detalles = new List<DetalleVentaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 5 },
+                new() { ProductoId = productoId, Cantidad = 5 }
+            }
+        }, usuarioId);
+
+        await act.Should().ThrowAsync<BusinessRuleException>(
+            "RF-025/RF-047: la suma por producto no puede superar el stock disponible");
+
+        (await _context.Ventas.CountAsync()).Should().Be(0, "la venta no debe persistirse");
+        var stock = await _context.Stocks.FirstAsync(s => s.ProductoId == productoId);
+        stock.Cantidad.Should().Be(8, "el stock no debe modificarse");
+    }
+
     // ── RF-045 / RF-046: cliente y usuario vendedor ─────────────────────────
 
     [Fact]

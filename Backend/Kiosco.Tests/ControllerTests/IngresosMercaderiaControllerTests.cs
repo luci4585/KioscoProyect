@@ -47,7 +47,7 @@ public class IngresosMercaderiaControllerTests : IDisposable
         return proveedor.Id;
     }
 
-    private async Task<int> SeedProductoAsync(int stockCantidad = 10)
+    private async Task<int> SeedProductoAsync(int stockCantidad = 10, int? proveedorId = null)
     {
         var rubro = new Rubro { Nombre = $"Rubro {Guid.NewGuid():N}"[..14], Descripcion = "t" };
         _context.Rubros.Add(rubro);
@@ -62,6 +62,17 @@ public class IngresosMercaderiaControllerTests : IDisposable
             Costo = 90,
             StockMinimo = 2
         };
+
+        // Relación N:M: la compra exige que el producto tenga proveedores y
+        // que incluya al proveedor elegido (regla estricta del responsable).
+        if (proveedorId.HasValue)
+        {
+            producto.ProductoProveedores.Add(new ProductoProveedor
+            {
+                ProveedoresId = proveedorId.Value
+            });
+        }
+
         _context.Productos.Add(producto);
         await _context.SaveChangesAsync();
 
@@ -77,7 +88,7 @@ public class IngresosMercaderiaControllerTests : IDisposable
     public async Task Create_DatosValidos_Return201Created_YActualizaStock()
     {
         var proveedorId = await SeedProveedorAsync();
-        var productoId = await SeedProductoAsync(stockCantidad: 10);
+        var productoId = await SeedProductoAsync(stockCantidad: 10, proveedorId: proveedorId);
 
         var result = await _controller.CreateIngreso(new IngresoMercaderiaCreateDto
         {
@@ -118,7 +129,7 @@ public class IngresosMercaderiaControllerTests : IDisposable
     public async Task Create_CantidadInvalida_Return400ValidationProblem()
     {
         var proveedorId = await SeedProveedorAsync();
-        var productoId = await SeedProductoAsync();
+        var productoId = await SeedProductoAsync(proveedorId: proveedorId);
 
         var result = await _controller.CreateIngreso(new IngresoMercaderiaCreateDto
         {
@@ -156,7 +167,7 @@ public class IngresosMercaderiaControllerTests : IDisposable
     public async Task GetIngresos_Return200ConLista()
     {
         var proveedorId = await SeedProveedorAsync();
-        var productoId = await SeedProductoAsync();
+        var productoId = await SeedProductoAsync(proveedorId: proveedorId);
         await _controller.CreateIngreso(new IngresoMercaderiaCreateDto
         {
             ProveedorId = proveedorId,
@@ -176,7 +187,7 @@ public class IngresosMercaderiaControllerTests : IDisposable
     public async Task GetIngreso_Existente_Return200ConDetalles()
     {
         var proveedorId = await SeedProveedorAsync();
-        var productoId = await SeedProductoAsync();
+        var productoId = await SeedProductoAsync(proveedorId: proveedorId);
         var creado = await _controller.CreateIngreso(new IngresoMercaderiaCreateDto
         {
             ProveedorId = proveedorId,

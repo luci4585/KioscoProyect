@@ -26,6 +26,18 @@ public class ProductoCreateValidator : AbstractValidator<ProductoCreateDto>
 
         RuleFor(x => x.StockMinimo)
             .GreaterThanOrEqualTo(0).WithMessage("El stock mínimo no puede ser negativo");
+
+        // Precio de compra por proveedor: vacío (null) o mayor a cero.
+        // Un 0 no es un precio válido.
+        RuleForEach(x => x.ProveedorPrecios).ChildRules(proveedor =>
+        {
+            proveedor.RuleFor(p => p.ProveedorId)
+                .GreaterThan(0).WithMessage("El proveedor asociado es requerido");
+
+            proveedor.RuleFor(p => p.PrecioCompra)
+                .Must(p => !p.HasValue || p.Value > 0)
+                .WithMessage("El precio de compra debe ser mayor a cero o quedar vacío");
+        });
     }
 }
 
@@ -52,5 +64,17 @@ public class ProductoUpdateValidator : AbstractValidator<ProductoUpdateDto>
 
         RuleFor(x => x.StockMinimo)
             .GreaterThanOrEqualTo(0).WithMessage("El stock mínimo no puede ser negativo");
+
+        // Precio de compra por proveedor: vacío (null) o mayor a cero.
+        // Un 0 no es un precio válido.
+        RuleForEach(x => x.ProveedorPrecios).ChildRules(proveedor =>
+        {
+            proveedor.RuleFor(p => p.ProveedorId)
+                .GreaterThan(0).WithMessage("El proveedor asociado es requerido");
+
+            proveedor.RuleFor(p => p.PrecioCompra)
+                .Must(p => !p.HasValue || p.Value > 0)
+                .WithMessage("El precio de compra debe ser mayor a cero o quedar vacío");
+        });
     }
 }

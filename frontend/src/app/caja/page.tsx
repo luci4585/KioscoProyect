@@ -14,6 +14,20 @@ const emptyMovimiento: MovimientoForm = { tipoMovimiento: "Ingreso", monto: "", 
 
 const fmtMoney = (n: number) => `$${n.toLocaleString("es-AR", { minimumFractionDigits: 2 })}`;
 
+interface FiltrosMovimientos {
+  tipo: string;
+  descripcion: string;
+  responsable: string;
+}
+
+interface FiltrosHistorial {
+  numero: string;
+  estado: string;
+}
+
+const emptyFiltrosMov: FiltrosMovimientos = { tipo: "", descripcion: "", responsable: "" };
+const emptyFiltrosHist: FiltrosHistorial = { numero: "", estado: "" };
+
 export default function CajaPage() {
   const [cajaAbierta, setCajaAbierta] = useState<Caja | null>(null);
   const [historial, setHistorial] = useState<Caja[]>([]);
@@ -38,6 +52,13 @@ export default function CajaPage() {
   const [detalle, setDetalle] = useState<Caja | null>(null);
 
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Búsqueda (client-side): se aplica sobre los datos ya cargados, sin cambiar
+  // el orden, los totales ni volver a pedir datos al servidor.
+  const [filtrosMov, setFiltrosMov] = useState<FiltrosMovimientos>(emptyFiltrosMov);
+  const [filtrosMovAplicados, setFiltrosMovAplicados] = useState<FiltrosMovimientos>(emptyFiltrosMov);
+  const [filtrosHist, setFiltrosHist] = useState<FiltrosHistorial>(emptyFiltrosHist);
+  const [filtrosHistAplicados, setFiltrosHistAplicados] = useState<FiltrosHistorial>(emptyFiltrosHist);
 
   const load = useCallback(async () => {
     try {
@@ -168,6 +189,63 @@ export default function CajaPage() {
   };
 
   const fmtFecha = (iso: string) => new Date(iso).toLocaleString("es-AR");
+
+  const handleSearchMov = () =>
+    setFiltrosMovAplicados({
+      tipo: filtrosMov.tipo.trim(),
+      descripcion: filtrosMov.descripcion.trim(),
+      responsable: filtrosMov.responsable.trim(),
+    });
+
+  const handleClearMov = () => {
+    setFiltrosMov(emptyFiltrosMov);
+    setFiltrosMovAplicados(emptyFiltrosMov);
+  };
+
+  const handleSearchHist = () =>
+    setFiltrosHistAplicados({
+      numero: filtrosHist.numero.trim(),
+      estado: filtrosHist.estado.trim(),
+    });
+
+  const handleClearHist = () => {
+    setFiltrosHist(emptyFiltrosHist);
+    setFiltrosHistAplicados(emptyFiltrosHist);
+  };
+
+  // Case-insensitive: se aplica a los movimientos de la caja abierta y a los
+  // del detalle del historial (misma clase de datos).
+  const filtrarMovimientos = (movs: MovimientoCaja[]): MovimientoCaja[] => {
+    const f = filtrosMovAplicados;
+    return movs.filter((m) => {
+      if (f.tipo && !m.tipoMovimiento.toLocaleLowerCase().includes(f.tipo.toLocaleLowerCase()))
+        return false;
+      if (
+        f.descripcion &&
+        !(m.descripcion ?? "").toLocaleLowerCase().includes(f.descripcion.toLocaleLowerCase())
+      )
+        return false;
+      if (
+        f.responsable &&
+        !m.usuarioNombre.toLocaleLowerCase().includes(f.responsable.toLocaleLowerCase())
+      )
+        return false;
+      return true;
+    });
+  };
+
+  const historialFiltrado = historial.filter((c) => {
+    const f = filtrosHistAplicados;
+    if (f.numero && !String(c.id).includes(f.numero)) return false;
+    if (f.estado) {
+      const estado = c.abierta ? "abierta" : "cerrada";
+      if (!estado.includes(f.estado.toLocaleLowerCase())) return false;
+    }
+    return true;
+  });
+
+  const movimientosAbiertos = cajaAbierta ? filtrarMovimientos(cajaAbierta.movimientos) : [];
+  const movimientosDetalle = detalle ? filtrarMovimientos(detalle.movimientos) : [];
 
   const renderMovimientos = (movs: MovimientoCaja[]) => (
     <table className="min-w-full divide-y divide-gray-200">
@@ -399,9 +477,76 @@ export default function CajaPage() {
             </div>
           )}
 
-          {cajaAbierta.movimientos.length > 0 && (
+          {/* Búsqueda de movimientos (client-side, se aplica también en el
+              detalle del historial; los totales salen del servidor) */}
+          <div className="mt-4 border border-gray-200 rounded-lg p-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              <div>
+                <label htmlFor="f-mov-tipo" className="block text-xs font-medium text-gray-600 mb-1">
+                  Tipo
+                </label>
+                <input
+                  id="f-mov-tipo"
+                  type="text"
+                  value={filtrosMov.tipo}
+                  onChange={(e) => setFiltrosMov({ ...filtrosMov, tipo: e.target.value })}
+                  onKeyDown={(e) => e.key === "Enter" && handleSearchMov()}
+                  className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Ingreso o Egreso"
+                />
+              </div>
+              <div>
+                <label htmlFor="f-mov-desc" className="block text-xs font-medium text-gray-600 mb-1">
+                  Descripción
+                </label>
+                <input
+                  id="f-mov-desc"
+                  type="text"
+                  value={filtrosMov.descripcion}
+                  onChange={(e) => setFiltrosMov({ ...filtrosMov, descripcion: e.target.value })}
+                  onKeyDown={(e) => e.key === "Enter" && handleSearchMov()}
+                  className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Buscar por descripción"
+                />
+              </div>
+              <div>
+                <label htmlFor="f-mov-resp" className="block text-xs font-medium text-gray-600 mb-1">
+                  Responsable
+                </label>
+                <input
+                  id="f-mov-resp"
+                  type="text"
+                  value={filtrosMov.responsable}
+                  onChange={(e) => setFiltrosMov({ ...filtrosMov, responsable: e.target.value })}
+                  onKeyDown={(e) => e.key === "Enter" && handleSearchMov()}
+                  className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Buscar por responsable"
+                />
+              </div>
+            </div>
+            <div className="flex gap-2 mt-3">
+              <button
+                onClick={handleSearchMov}
+                className="bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700 transition-colors text-sm"
+              >
+                Buscar
+              </button>
+              <button
+                onClick={handleClearMov}
+                className="bg-gray-200 text-gray-700 px-4 py-1.5 rounded-md hover:bg-gray-300 transition-colors text-sm"
+              >
+                Limpiar
+              </button>
+            </div>
+          </div>
+
+          {cajaAbierta.movimientos.length > 0 && movimientosAbiertos.length === 0 && (
+            <p className="mt-3 text-sm text-gray-600">No hay resultados para la búsqueda.</p>
+          )}
+
+          {movimientosAbiertos.length > 0 && (
             <div className="mt-4 overflow-x-auto rounded-lg border border-gray-200">
-              {renderMovimientos(cajaAbierta.movimientos)}
+              {renderMovimientos(movimientosAbiertos)}
             </div>
           )}
         </div>
@@ -437,9 +582,13 @@ export default function CajaPage() {
             )}
           </p>
           {detalle.movimientos.length > 0 ? (
-            <div className="overflow-x-auto rounded-lg border border-gray-200">
-              {renderMovimientos(detalle.movimientos)}
-            </div>
+            movimientosDetalle.length > 0 ? (
+              <div className="overflow-x-auto rounded-lg border border-gray-200">
+                {renderMovimientos(movimientosDetalle)}
+              </div>
+            ) : (
+              <p className="text-sm text-gray-600">No hay resultados para la búsqueda.</p>
+            )
           ) : (
             <p className="text-sm text-gray-500">Sin movimientos en este período.</p>
           )}
@@ -449,10 +598,62 @@ export default function CajaPage() {
       {/* Historial (RF-058) */}
       <div className="bg-white border border-gray-200 rounded-lg p-4">
         <h2 className="text-lg font-semibold text-gray-800 mb-3">Historial de cajas</h2>
+
+        {/* Búsqueda en el historial (client-side) */}
+        <div className="mb-4 border border-gray-200 rounded-lg p-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label htmlFor="f-hist-numero" className="block text-xs font-medium text-gray-600 mb-1">
+                Número de caja
+              </label>
+              <input
+                id="f-hist-numero"
+                type="text"
+                value={filtrosHist.numero}
+                onChange={(e) => setFiltrosHist({ ...filtrosHist, numero: e.target.value })}
+                onKeyDown={(e) => e.key === "Enter" && handleSearchHist()}
+                className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                placeholder="Ej: 3"
+              />
+            </div>
+            <div>
+              <label htmlFor="f-hist-estado" className="block text-xs font-medium text-gray-600 mb-1">
+                Estado
+              </label>
+              <input
+                id="f-hist-estado"
+                type="text"
+                value={filtrosHist.estado}
+                onChange={(e) => setFiltrosHist({ ...filtrosHist, estado: e.target.value })}
+                onKeyDown={(e) => e.key === "Enter" && handleSearchHist()}
+                className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                placeholder="abierta o cerrada"
+              />
+            </div>
+          </div>
+          <div className="flex gap-2 mt-3">
+            <button
+              onClick={handleSearchHist}
+              className="bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700 transition-colors text-sm"
+            >
+              Buscar
+            </button>
+            <button
+              onClick={handleClearHist}
+              className="bg-gray-200 text-gray-700 px-4 py-1.5 rounded-md hover:bg-gray-300 transition-colors text-sm"
+            >
+              Limpiar
+            </button>
+          </div>
+        </div>
+
         {!loading && historial.length === 0 && (
           <p className="text-gray-600">No hay cajas registradas.</p>
         )}
-        {!loading && historial.length > 0 && (
+        {!loading && historial.length > 0 && historialFiltrado.length === 0 && (
+          <p className="text-gray-600">No hay resultados para la búsqueda.</p>
+        )}
+        {!loading && historialFiltrado.length > 0 && (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-200">
               <thead className="bg-gray-50">
@@ -468,7 +669,7 @@ export default function CajaPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {historial.map((c) => (
+                {historialFiltrado.map((c) => (
                   <tr key={c.id} className="hover:bg-gray-50">
                     <td className="px-3 py-2 text-sm text-gray-900 font-mono">{c.id}</td>
                     <td className="px-3 py-2 text-sm text-gray-900">{fmtFecha(c.fechaApertura)}</td>

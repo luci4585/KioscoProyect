@@ -196,7 +196,8 @@ public class EscenariosIntegracionTests : IDisposable
         var productoService = new ProductoService(
             new ProductoRepository(_context),
             new RubroRepository(_context),
-            new StockRepository(_context));
+            new StockRepository(_context),
+            new ProveedorRepository(_context));
         var producto = await productoService.CreateAsync(new ProductoCreateDto
         {
             Nombre = "Producto Escenario 1",
@@ -239,6 +240,13 @@ public class EscenariosIntegracionTests : IDisposable
             Cuit = "30111223344"
         });
         proveedor.Id.Should().BeGreaterThan(0);
+
+        // Relación N:M: el producto pasa a ofrecerse por este proveedor
+        // (la compra exige que el producto tenga proveedores asignados y que
+        // incluya al proveedor de la compra).
+        var producto = await _context.Productos.FirstAsync(p => p.Id == productoId);
+        producto.ProductoProveedores.Add(new ProductoProveedor { ProveedoresId = proveedor.Id });
+        await _context.SaveChangesAsync();
 
         // Registrar ingreso con sus productos (detalles), cantidades y costos
         var ingresoService = new IngresoMercaderiaService(

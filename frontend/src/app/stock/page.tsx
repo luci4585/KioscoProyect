@@ -11,11 +11,23 @@ interface MovimientoForm {
   cantidad: string;
 }
 
+interface FiltrosStock {
+  producto: string;
+  codigo: string;
+}
+
+const emptyFiltros: FiltrosStock = { producto: "", codigo: "" };
+
 export default function StockPage() {
   const [stocks, setStocks] = useState<Stock[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
+
+  // Búsqueda (client-side): se aplica sobre la vista cargada (todos/alertas)
+  // sin cambiar el orden original ni los datos del servidor.
+  const [filtros, setFiltros] = useState<FiltrosStock>(emptyFiltros);
+  const [filtrosAplicados, setFiltrosAplicados] = useState<FiltrosStock>(emptyFiltros);
 
   // Vista: "todos" (RF-021) o "alertas" (RF-026)
   const [vista, setVista] = useState<"todos" | "alertas">("todos");
@@ -55,6 +67,33 @@ export default function StockPage() {
     setLoading(true);
     await loadStock(v);
   };
+
+  const handleSearch = () =>
+    setFiltrosAplicados({
+      producto: filtros.producto.trim(),
+      codigo: filtros.codigo.trim(),
+    });
+
+  const handleClearFilters = () => {
+    setFiltros(emptyFiltros);
+    setFiltrosAplicados(emptyFiltros);
+  };
+
+  // Case-insensitive sobre lo ya cargado: el filtro no vuelve a pedir datos
+  // y conserva el orden que trae el backend.
+  const stocksFiltrados = stocks.filter((s) => {
+    if (
+      filtrosAplicados.producto &&
+      !s.productoNombre.toLocaleLowerCase().includes(filtrosAplicados.producto.toLocaleLowerCase())
+    )
+      return false;
+    if (
+      filtrosAplicados.codigo &&
+      !s.productoCodigo.toLocaleLowerCase().includes(filtrosAplicados.codigo.toLocaleLowerCase())
+    )
+      return false;
+    return true;
+  });
 
   const openMovimiento = (stock: Stock, tipo: "ingreso" | "egreso") => {
     setMovimiento({
@@ -153,6 +192,55 @@ export default function StockPage() {
         </p>
       )}
 
+      {/* Búsqueda por producto y código (client-side, se aplica sobre la
+          vista cargada: Todos o Alertas) */}
+      <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="f-stock-producto" className="block text-xs font-medium text-gray-600 mb-1">
+              Producto
+            </label>
+            <input
+              id="f-stock-producto"
+              type="text"
+              value={filtros.producto}
+              onChange={(e) => setFiltros({ ...filtros, producto: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Buscar por nombre de producto"
+            />
+          </div>
+          <div>
+            <label htmlFor="f-stock-codigo" className="block text-xs font-medium text-gray-600 mb-1">
+              Código
+            </label>
+            <input
+              id="f-stock-codigo"
+              type="text"
+              value={filtros.codigo}
+              onChange={(e) => setFiltros({ ...filtros, codigo: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Buscar por código"
+            />
+          </div>
+        </div>
+        <div className="flex gap-2 mt-3">
+          <button
+            onClick={handleSearch}
+            className="bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700 transition-colors text-sm"
+          >
+            Buscar
+          </button>
+          <button
+            onClick={handleClearFilters}
+            className="bg-gray-200 text-gray-700 px-4 py-1.5 rounded-md hover:bg-gray-300 transition-colors text-sm"
+          >
+            Limpiar
+          </button>
+        </div>
+      </div>
+
       {/* Movimiento manual (RF-022 / RF-023) */}
       {movimiento && (
         <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
@@ -212,7 +300,11 @@ export default function StockPage() {
         </p>
       )}
 
-      {!loading && stocks.length > 0 && (
+      {!loading && stocks.length > 0 && stocksFiltrados.length === 0 && (
+        <p className="text-gray-600">No hay resultados para la búsqueda.</p>
+      )}
+
+      {!loading && stocksFiltrados.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
           <table className="min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
@@ -226,7 +318,7 @@ export default function StockPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {stocks.map((s) => (
+              {stocksFiltrados.map((s) => (
                 <tr key={s.id} className="hover:bg-gray-50">
                   <td className="px-3 py-2 text-sm text-gray-900">{s.productoNombre}</td>
                   <td className="px-3 py-2 text-sm text-gray-600 font-mono">{s.productoCodigo}</td>

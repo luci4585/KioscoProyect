@@ -46,8 +46,20 @@ public class IngresoMercaderiaService : IIngresoMercaderiaService
         var detalles = new List<DetalleIngresoMercaderia>();
         foreach (var detalleDto in dto.Detalles)
         {
-            if (!await _productoRepository.ExistsAsync(detalleDto.ProductoId))
-                throw new EntityNotFoundException(nameof(Producto), detalleDto.ProductoId);
+            var producto = await _productoRepository.GetByIdAsync(detalleDto.ProductoId)
+                ?? throw new EntityNotFoundException(nameof(Producto), detalleDto.ProductoId);
+
+            // Relación N:M producto ↔ proveedor: el producto debe corresponder
+            // al proveedor de la compra (decisión del responsable). Regla
+            // estricta: un producto SIN proveedores asignados también se
+            // rechaza, hasta que se carguen los datos reales de asociación.
+            if (producto.ProductoProveedores == null || producto.ProductoProveedores.Count == 0)
+                throw new BusinessRuleException(
+                    $"El producto '{producto.Nombre}' no tiene proveedores asignados.");
+
+            if (!producto.ProductoProveedores.Any(x => x.ProveedoresId == dto.ProveedorId))
+                throw new BusinessRuleException(
+                    $"El producto '{producto.Nombre}' no corresponde al proveedor de la compra.");
 
             detalles.Add(new DetalleIngresoMercaderia
             {

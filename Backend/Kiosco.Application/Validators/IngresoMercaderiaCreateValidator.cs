@@ -26,7 +26,7 @@ public class IngresoMercaderiaCreateValidator : AbstractValidator<IngresoMercade
                 .GreaterThan(0).WithMessage("La cantidad debe ser mayor a cero");
 
             detalle.RuleFor(d => d.CostoUnitario)
-                .GreaterThanOrEqualTo(0).WithMessage("El costo unitario no puede ser negativo (RF-039)");
+                .GreaterThan(0).WithMessage("El costo unitario debe ser mayor a cero (RF-039)");
         });
     }
 }

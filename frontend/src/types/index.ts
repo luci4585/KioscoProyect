@@ -18,9 +18,17 @@ export interface Producto {
   costo: number;
   stockActual: number;
   stockMinimo: number;
+  // Relación N:M producto ↔ proveedor (tabla "ProductoProveedor") con el
+  // precio de compra pactado. precioCompra null = sin precio cargado.
+  proveedorPrecios?: ProveedorPrecio[];
   activo: boolean;
   fechaCreacion: string;
   fechaModificacion?: string;
+}
+
+export interface ProveedorPrecio {
+  proveedorId: number;
+  precioCompra: number | null;
 }
 
 export interface Cliente {

@@ -46,7 +46,8 @@ public class IngresoMercaderiaServiceTests : IDisposable
     private async Task<int> SeedProductoAsync(
         string codigo = "MER-1",
         int stockCantidad = 10,
-        bool conFilaStock = true)
+        bool conFilaStock = true,
+        int? proveedorId = null)
     {
         var rubro = new Rubro { Nombre = $"Rubro {Guid.NewGuid():N}"[..14], Descripcion = "t" };
         _context.Rubros.Add(rubro);
@@ -61,6 +62,17 @@ public class IngresoMercaderiaServiceTests : IDisposable
             Costo = 90,
             StockMinimo = 2
         };
+
+        // Relación N:M: la compra exige que el producto tenga proveedores y
+        // que incluya al proveedor elegido (regla estricta del responsable).
+        if (proveedorId.HasValue)
+        {
+            producto.ProductoProveedores.Add(new ProductoProveedor
+            {
+                ProveedoresId = proveedorId.Value
+            });
+        }
+
         _context.Productos.Add(producto);
         await _context.SaveChangesAsync();
 
@@ -79,7 +91,7 @@ public class IngresoMercaderiaServiceTests : IDisposable
     public async Task CreateAsync_CreaElIngresoConDetallesYCostos()
     {
         var proveedorId = await SeedProveedorAsync();
-        var productoId = await SeedProductoAsync();
+        var productoId = await SeedProductoAsync(proveedorId: proveedorId);
 
         var resultado = await _service.CreateAsync(new IngresoMercaderiaCreateDto
         {
@@ -102,7 +114,7 @@ public class IngresoMercaderiaServiceTests : IDisposable
     public async Task CreateAsync_AsociaElProveedorCorrespondiente()
     {
         var proveedorId = await SeedProveedorAsync("Alimentos del Norte");
-        var productoId = await SeedProductoAsync();
+        var productoId = await SeedProductoAsync(proveedorId: proveedorId);
 
         var resultado = await _service.CreateAsync(new IngresoMercaderiaCreateDto
         {
@@ -123,8 +135,8 @@ public class IngresoMercaderiaServiceTests : IDisposable
     public async Task CreateAsync_IncrementaElStockDeLosProductosIngresados()
     {
         var proveedorId = await SeedProveedorAsync();
-        var productoA = await SeedProductoAsync(codigo: "A", stockCantidad: 10);
-        var productoB = await SeedProductoAsync(codigo: "B", stockCantidad: 3);
+        var productoA = await SeedProductoAsync(codigo: "A", stockCantidad: 10, proveedorId: proveedorId);
+        var productoB = await SeedProductoAsync(codigo: "B", stockCantidad: 3, proveedorId: proveedorId);
 
         await _service.CreateAsync(new IngresoMercaderiaCreateDto
         {
@@ -147,7 +159,7 @@ public class IngresoMercaderiaServiceTests : IDisposable
     public async Task CreateAsync_CreaLaFilaDeStockSiNoExiste()
     {
         var proveedorId = await SeedProveedorAsync();
-        var productoId = await SeedProductoAsync(conFilaStock: false);
+        var productoId = await SeedProductoAsync(conFilaStock: false, proveedorId: proveedorId);
 
         await _service.CreateAsync(new IngresoMercaderiaCreateDto
         {
@@ -186,7 +198,7 @@ public class IngresoMercaderiaServiceTests : IDisposable
     public async Task CreateAsync_ProductoInexistente_LanzaEntityNotFound_SinTocarStock()
     {
         var proveedorId = await SeedProveedorAsync();
-        var productoId = await SeedProductoAsync(stockCantidad: 10);
+        var productoId = await SeedProductoAsync(stockCantidad: 10, proveedorId: proveedorId);
 
         var act = () => _service.CreateAsync(new IngresoMercaderiaCreateDto
         {
@@ -211,7 +223,7 @@ public class IngresoMercaderiaServiceTests : IDisposable
     public async Task GetAllAsync_DevuelveLosIngresos()
     {
         var proveedorId = await SeedProveedorAsync();
-        var productoId = await SeedProductoAsync();
+        var productoId = await SeedProductoAsync(proveedorId: proveedorId);
         await _service.CreateAsync(new IngresoMercaderiaCreateDto
         {
             ProveedorId = proveedorId,
@@ -231,7 +243,7 @@ public class IngresoMercaderiaServiceTests : IDisposable
     public async Task GetByIdAsync_ConDetallesDevuelveLosProductos()
     {
         var proveedorId = await SeedProveedorAsync();
-        var productoId = await SeedProductoAsync();
+        var productoId = await SeedProductoAsync(proveedorId: proveedorId);
         var creado = await _service.CreateAsync(new IngresoMercaderiaCreateDto
         {
             ProveedorId = proveedorId,
@@ -253,5 +265,51 @@ public class IngresoMercaderiaServiceTests : IDisposable
     public async Task GetByIdAsync_Inexistente_DevuelveNull()
     {
         (await _service.GetByIdAsync(9999)).Should().BeNull();
+    }
+
+    // ── Relación N:M producto ↔ proveedor (decisión del responsable) ────────
+
+    [Fact]
+    public async Task CreateAsync_ProductoSinProveedoresAsignados_LanzaBusinessRule()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoId = await SeedProductoAsync(proveedorId: null);
+
+        var act = () => _service.CreateAsync(new IngresoMercaderiaCreateDto
+        {
+            ProveedorId = proveedorId,
+            Detalles = new List<DetalleIngresoMercaderiaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 1, CostoUnitario = 10 }
+            }
+        });
+
+        await act.Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*no tiene proveedores asignados*");
+        (await _context.IngresosMercaderia.CountAsync()).Should().Be(0, "no debe crearse nada");
+    }
+
+    [Fact]
+    public async Task CreateAsync_ProductoDeOtroProveedor_LanzaBusinessRule_SinTocarStock()
+    {
+        var proveedorCompra = await SeedProveedorAsync("Distribuidora Sur");
+        var proveedorDueño = await SeedProveedorAsync("Otro Proveedor");
+        var productoId = await SeedProductoAsync(stockCantidad: 10, proveedorId: proveedorDueño);
+
+        var act = () => _service.CreateAsync(new IngresoMercaderiaCreateDto
+        {
+            ProveedorId = proveedorCompra,
+            Detalles = new List<DetalleIngresoMercaderiaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 2, CostoUnitario = 5 }
+            }
+        });
+
+        await act.Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*no corresponde al proveedor*");
+
+        var stock = await _context.Stocks.FirstAsync(s => s.ProductoId == productoId);
+        stock.Cantidad.Should().Be(10, "el stock no debe modificarse si el ingreso falla");
+        (await _context.IngresosMercaderia.CountAsync()).Should().Be(0, "no debe crearse nada");
     }
 }

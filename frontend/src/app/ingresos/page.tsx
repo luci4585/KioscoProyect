@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api } from "@/services/api";
+import { api, ApiError } from "@/services/api";
 import { IngresoMercaderia, Producto, Proveedor } from "@/types";
 
 interface DetalleForm {
@@ -26,6 +26,20 @@ const emptyForm: IngresoFormData = {
 
 const fmtMoney = (n: number) => `$${n.toLocaleString("es-AR", { minimumFractionDigits: 2 })}`;
 
+interface FiltrosCompras {
+  proveedor: string;
+  observaciones: string;
+  producto: string;
+  fecha: string;
+}
+
+const emptyFiltros: FiltrosCompras = {
+  proveedor: "",
+  observaciones: "",
+  producto: "",
+  fecha: "",
+};
+
 export default function IngresosPage() {
   const [ingresos, setIngresos] = useState<IngresoMercaderia[]>([]);
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
@@ -42,6 +56,11 @@ export default function IngresosPage() {
 
   // Detalle de un ingreso existente
   const [detalle, setDetalle] = useState<IngresoMercaderia | null>(null);
+
+  // Búsqueda (client-side): se aplica sobre la lista ya cargada, sin cambiar
+  // el orden (fecha descendente) ni volver a pedir datos al servidor.
+  const [filtros, setFiltros] = useState<FiltrosCompras>(emptyFiltros);
+  const [filtrosAplicados, setFiltrosAplicados] = useState<FiltrosCompras>(emptyFiltros);
 
   const loadIngresos = useCallback(async () => {
     try {
@@ -102,6 +121,44 @@ export default function IngresosPage() {
     setForm({ ...form, detalles });
   };
 
+  // Relación N:M producto ↔ proveedor: el selector sólo ofrece los productos
+  // asociados al proveedor elegido. El backend valida la misma correspondencia
+  // y además rechaza los productos sin proveedor asignado.
+  const productosDelProveedor = form.proveedorId
+    ? productos.filter((p) =>
+        (p.proveedorPrecios ?? []).some(
+          (x) => x.proveedorId === Number(form.proveedorId)
+        )
+      )
+    : [];
+
+  // Precio sugerido al elegir un producto: el precio cargado para ese
+  // proveedor (> 0) → si no, el costo del producto → si no, vacío.
+  // Siempre editable: el precio real lo define la factura del proveedor.
+  const precioSugerido = (producto: Producto): string => {
+    const par = (producto.proveedorPrecios ?? []).find(
+      (x) => x.proveedorId === Number(form.proveedorId)
+    );
+    if (par?.precioCompra != null && par.precioCompra > 0) return String(par.precioCompra);
+    if (producto.costo > 0) return String(producto.costo);
+    return "";
+  };
+
+  const subtotalLinea = (d: DetalleForm) =>
+    Number(d.cantidad || 0) * Number(d.costoUnitario || 0);
+
+  const totalCompra = form.detalles.reduce((acc, d) => acc + subtotalLinea(d), 0);
+
+  // Al cambiar de proveedor cambia el universo de productos: se limpian las
+  // selecciones para no arrastrar productos que ya no corresponden.
+  const handleProveedorChange = (proveedorId: string) => {
+    setForm({
+      ...form,
+      proveedorId,
+      detalles: form.detalles.map((d) => ({ ...d, productoId: "" })),
+    });
+  };
+
   const handleSubmit = async () => {
     setFormError(null);
 
@@ -117,8 +174,8 @@ export default function IngresosPage() {
       if (!Number.isInteger(cantidad) || cantidad <= 0)
         return setFormError(`Detalle ${i + 1}: la cantidad debe ser un entero mayor a cero.`);
       const costo = Number(d.costoUnitario);
-      if (Number.isNaN(costo) || costo < 0)
-        return setFormError(`Detalle ${i + 1}: el costo unitario no puede ser negativo (RF-039).`);
+      if (Number.isNaN(costo) || costo <= 0)
+        return setFormError(`Detalle ${i + 1}: el costo unitario debe ser mayor a cero (RF-039).`);
       detalles.push({ productoId: Number(d.productoId), cantidad, costoUnitario: costo });
     }
 
@@ -134,7 +191,20 @@ export default function IngresosPage() {
       await loadIngresos();
       setTimeout(() => setInfo(null), 3000);
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Error al registrar la compra");
+      // RF-007 / RNF-034: si el rol de la sesión no tiene "stock.gestionar"
+      // el backend responde 403 SIN cuerpo, y el cliente cae al fallback
+      // "HTTP error 403" — texto que no explica nada ni aclara que la compra
+      // no se registró. Se traduce aquí (solo lectura de status, sin tocar
+      // contratos ni validaciones) para que el formulario informe la causa real.
+      if (err instanceof ApiError && err.status === 403) {
+        setFormError(
+          "No tiene permiso para registrar compras: la operación requiere el " +
+            "permiso 'stock.gestionar' (roles Administrador y Operador " +
+            "Administrativo). La compra NO fue registrada. Contacte al administrador."
+        );
+      } else {
+        setFormError(err instanceof Error ? err.message : "Error al registrar la compra");
+      }
     } finally {
       setSaving(false);
     }
@@ -151,6 +221,59 @@ export default function IngresosPage() {
   };
 
   const fmtFecha = (iso: string) => new Date(iso).toLocaleString("es-AR");
+
+  const handleSearch = () =>
+    setFiltrosAplicados({
+      proveedor: filtros.proveedor.trim(),
+      observaciones: filtros.observaciones.trim(),
+      producto: filtros.producto.trim(),
+      fecha: filtros.fecha.trim(),
+    });
+
+  const handleClearFilters = () => {
+    setFiltros(emptyFiltros);
+    setFiltrosAplicados(emptyFiltros);
+  };
+
+  // Representaciones posibles de la misma fecha, para que se pueda buscar
+  // como "2026-12-07", "2026-12", "07/12/2026", "7/12/2026" o "18:58".
+  const candidatosFecha = (iso: string): string[] => {
+    const d = new Date(iso);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return [
+      iso.slice(0, 10),
+      `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`,
+      `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`,
+      d.toLocaleString("es-AR"),
+      fmtFecha(iso),
+    ].map((s) => s.toLocaleLowerCase());
+  };
+
+  // Case-insensitive sobre lo que ya está en memoria: proveedor,
+  // observaciones, producto (detalles) y fecha.
+  const ingresosFiltrados = ingresos.filter((ing) => {
+    const f = filtrosAplicados;
+    if (
+      f.proveedor &&
+      !ing.proveedorNombre.toLocaleLowerCase().includes(f.proveedor.toLocaleLowerCase())
+    )
+      return false;
+    if (
+      f.observaciones &&
+      !(ing.observaciones ?? "").toLocaleLowerCase().includes(f.observaciones.toLocaleLowerCase())
+    )
+      return false;
+    if (
+      f.producto &&
+      !ing.detalles.some((d) =>
+        (d.productoNombre ?? "").toLocaleLowerCase().includes(f.producto.toLocaleLowerCase())
+      )
+    )
+      return false;
+    if (f.fecha && !candidatosFecha(ing.fecha).some((c) => c.includes(f.fecha.toLocaleLowerCase())))
+      return false;
+    return true;
+  });
 
   return (
     <div>
@@ -197,7 +320,7 @@ export default function IngresosPage() {
               <select
                 id="ing-proveedor"
                 value={form.proveedorId}
-                onChange={(e) => setForm({ ...form, proveedorId: e.target.value })}
+                onChange={(e) => handleProveedorChange(e.target.value)}
                 className="w-full px-3 py-2 border border-gray-300 rounded-md text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">Seleccionar proveedor</option>
@@ -235,11 +358,27 @@ export default function IngresosPage() {
                   <select
                     id={`det-prod-${i}`}
                     value={d.productoId}
-                    onChange={(e) => updateDetalle(i, { productoId: e.target.value })}
-                    className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    disabled={!form.proveedorId}
+                    onChange={(e) => {
+                      const valor = e.target.value;
+                      // Al cambiar de producto se sugiere su precio; si se
+                      // reselecciona el mismo, se conserva lo tipeado.
+                      if (valor === d.productoId)
+                        return updateDetalle(i, { productoId: valor });
+                      const prod = productosDelProveedor.find(
+                        (p) => String(p.id) === valor
+                      );
+                      updateDetalle(i, {
+                        productoId: valor,
+                        costoUnitario: prod ? precioSugerido(prod) : "",
+                      });
+                    }}
+                    className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
                   >
-                    <option value="">Seleccionar</option>
-                    {productos.map((p) => (
+                    <option value="">
+                      {form.proveedorId ? "Seleccionar" : "Elija primero un proveedor"}
+                    </option>
+                    {productosDelProveedor.map((p) => (
                       <option key={p.id} value={p.id}>
                         {p.nombre} ({p.codigo})
                       </option>
@@ -267,12 +406,18 @@ export default function IngresosPage() {
                   <input
                     id={`det-costo-${i}`}
                     type="number"
-                    min={0}
+                    min="0.01"
                     step="0.01"
                     value={d.costoUnitario}
                     onChange={(e) => updateDetalle(i, { costoUnitario: e.target.value })}
                     className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
+                </div>
+                <div className="w-32">
+                  <span className="block text-xs text-gray-600 mb-1">Subtotal</span>
+                  <span className="block px-2 py-1.5 text-sm font-medium text-gray-900 text-right">
+                    {fmtMoney(subtotalLinea(d))}
+                  </span>
                 </div>
                 <button
                   onClick={() => removeDetalle(i)}
@@ -286,12 +431,24 @@ export default function IngresosPage() {
             ))}
           </div>
 
+          {form.proveedorId && productosDelProveedor.length === 0 && (
+            <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-md p-2 mb-3">
+              Este proveedor todavía no tiene productos asociados. Asócialos desde el apartado
+              Productos antes de registrar la compra.
+            </p>
+          )}
+
           <button
             onClick={addDetalle}
             className="bg-gray-200 text-gray-700 px-3 py-1.5 rounded-md hover:bg-gray-300 transition-colors text-sm mb-4"
           >
             + Agregar producto
           </button>
+
+          <div className="flex items-center justify-between border-t border-gray-200 pt-3 mb-4">
+            <p className="text-sm font-medium text-gray-700">Total de la compra</p>
+            <p className="text-lg font-semibold text-gray-900">{fmtMoney(totalCompra)}</p>
+          </div>
 
           <div className="flex gap-2">
             <button
@@ -352,14 +509,104 @@ export default function IngresosPage() {
               ))}
             </tbody>
           </table>
+
+          <div className="flex justify-end gap-6 border-t border-gray-200 mt-2 pt-2 px-3">
+            <span className="text-sm font-semibold text-gray-700">Total</span>
+            <span className="text-sm font-semibold text-gray-900">
+              {fmtMoney(
+                detalle.detalles.reduce((acc, d) => acc + d.cantidad * d.costoUnitario, 0)
+              )}
+            </span>
+          </div>
         </div>
       )}
+
+      {/* Búsqueda por proveedor, observaciones, producto y fecha
+          (client-side: no cambia el orden ni vuelve a pedir datos) */}
+      <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="f-compra-proveedor" className="block text-xs font-medium text-gray-600 mb-1">
+              Proveedor
+            </label>
+            <input
+              id="f-compra-proveedor"
+              type="text"
+              value={filtros.proveedor}
+              onChange={(e) => setFiltros({ ...filtros, proveedor: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Buscar por proveedor"
+            />
+          </div>
+          <div>
+            <label htmlFor="f-compra-producto" className="block text-xs font-medium text-gray-600 mb-1">
+              Producto
+            </label>
+            <input
+              id="f-compra-producto"
+              type="text"
+              value={filtros.producto}
+              onChange={(e) => setFiltros({ ...filtros, producto: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Buscar por producto"
+            />
+          </div>
+          <div>
+            <label htmlFor="f-compra-fecha" className="block text-xs font-medium text-gray-600 mb-1">
+              Fecha
+            </label>
+            <input
+              id="f-compra-fecha"
+              type="text"
+              value={filtros.fecha}
+              onChange={(e) => setFiltros({ ...filtros, fecha: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Ej: 2026-12-07, 07/12/2026 o 18:58"
+            />
+          </div>
+          <div>
+            <label htmlFor="f-compra-observaciones" className="block text-xs font-medium text-gray-600 mb-1">
+              Observaciones
+            </label>
+            <input
+              id="f-compra-observaciones"
+              type="text"
+              value={filtros.observaciones}
+              onChange={(e) => setFiltros({ ...filtros, observaciones: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Buscar por observaciones"
+            />
+          </div>
+        </div>
+        <div className="flex gap-2 mt-3">
+          <button
+            onClick={handleSearch}
+            className="bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700 transition-colors text-sm"
+          >
+            Buscar
+          </button>
+          <button
+            onClick={handleClearFilters}
+            className="bg-gray-200 text-gray-700 px-4 py-1.5 rounded-md hover:bg-gray-300 transition-colors text-sm"
+          >
+            Limpiar
+          </button>
+        </div>
+      </div>
 
       {!loading && !error && ingresos.length === 0 && (
         <p className="text-gray-600">No hay compras de mercadería registradas.</p>
       )}
 
-      {!loading && ingresos.length > 0 && (
+      {!loading && ingresos.length > 0 && ingresosFiltrados.length === 0 && (
+        <p className="text-gray-600">No hay resultados para la búsqueda.</p>
+      )}
+
+      {!loading && ingresosFiltrados.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
           <table className="min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
@@ -371,7 +618,7 @@ export default function IngresosPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {ingresos.map((ing) => (
+              {ingresosFiltrados.map((ing) => (
                 <tr key={ing.id} className="hover:bg-gray-50">
                   <td className="px-3 py-2 text-sm text-gray-900">{fmtFecha(ing.fecha)}</td>
                   <td className="px-3 py-2 text-sm text-gray-900">{ing.proveedorNombre}</td>

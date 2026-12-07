@@ -8,4 +8,8 @@ public class Proveedor : BaseEntity
     public string? Email { get; set; }
     public string? Direccion { get; set; }
     public ICollection<IngresoMercaderia> IngresosMercaderia { get; set; } = new List<IngresoMercaderia>();
+
+    // Relación N:M producto ↔ proveedor: la unión lleva el precio de compra
+    // pactado con cada producto (tabla "ProductoProveedor").
+    public ICollection<ProductoProveedor> ProductoProveedores { get; set; } = new List<ProductoProveedor>();
 }

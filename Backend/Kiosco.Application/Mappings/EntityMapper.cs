@@ -25,7 +25,14 @@ public static class EntityMapper
         Costo = entity.Costo,
         StockActual = entity.Stock?.Cantidad ?? 0,
         StockMinimo = entity.StockMinimo,
-        Activo = entity.Activo
+        Activo = entity.Activo,
+        ProveedorPrecios = entity.ProductoProveedores?
+            .Select(x => new ProveedorPrecioDto
+            {
+                ProveedorId = x.ProveedoresId,
+                PrecioCompra = x.PrecioCompra
+            })
+            .ToList() ?? new List<ProveedorPrecioDto>()
     };
 
     public static ClienteDto ToDto(this Cliente entity) => new()

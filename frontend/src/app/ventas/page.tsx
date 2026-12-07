@@ -27,6 +27,15 @@ const emptyForm: VentaFormData = {
 
 const fmtMoney = (n: number) => `$${n.toLocaleString("es-AR", { minimumFractionDigits: 2 })}`;
 
+interface FiltrosVentas {
+  numero: string;
+  cliente: string;
+  vendedor: string;
+  pago: string;
+}
+
+const emptyFiltros: FiltrosVentas = { numero: "", cliente: "", vendedor: "", pago: "" };
+
 export default function VentasPage() {
   const [ventas, setVentas] = useState<Venta[]>([]);
   const [clientes, setClientes] = useState<Cliente[]>([]);
@@ -44,6 +53,11 @@ export default function VentasPage() {
   // Detalle de una venta (RF-049)
   const [detalle, setDetalle] = useState<Venta | null>(null);
 
+  // Búsqueda (client-side): se aplica sobre la lista ya cargada, sin cambiar
+  // el orden (fecha descendente) ni volver a pedir datos al servidor.
+  const [filtros, setFiltros] = useState<FiltrosVentas>(emptyFiltros);
+  const [filtrosAplicados, setFiltrosAplicados] = useState<FiltrosVentas>(emptyFiltros);
+
   const loadVentas = useCallback(async () => {
     try {
       const data = await api.get<Venta[]>("/api/Ventas");
@@ -53,6 +67,17 @@ export default function VentasPage() {
       setError(err instanceof Error ? err.message : "Error al cargar las ventas");
     } finally {
       setLoading(false);
+    }
+  }, []);
+
+  // Carga de productos: se reutiliza tras una venta exitosa para que el
+  // stock mostrado no quede desactualizado (se llama fuera del efecto).
+  const loadProductos = useCallback(async () => {
+    try {
+      const data = await api.get<Producto[]>("/api/Productos");
+      setProductos(data);
+    } catch {
+      // La carga tolera el error (mismo criterio que la carga inicial).
     }
   }, []);
 
@@ -103,6 +128,38 @@ export default function VentasPage() {
     setForm({ ...form, detalles });
   };
 
+  const handleSearch = () =>
+    setFiltrosAplicados({
+      numero: filtros.numero.trim(),
+      cliente: filtros.cliente.trim(),
+      vendedor: filtros.vendedor.trim(),
+      pago: filtros.pago.trim(),
+    });
+
+  const handleClearFilters = () => {
+    setFiltros(emptyFiltros);
+    setFiltrosAplicados(emptyFiltros);
+  };
+
+  // Case-insensitive sobre lo que ya está en memoria.
+  const ventasFiltradas = ventas.filter((v) => {
+    const f = filtrosAplicados;
+    if (f.numero && !String(v.id).includes(f.numero)) return false;
+    if (
+      f.cliente &&
+      !(v.clienteNombre ?? "").toLocaleLowerCase().includes(f.cliente.toLocaleLowerCase())
+    )
+      return false;
+    if (
+      f.vendedor &&
+      !v.usuarioNombre.toLocaleLowerCase().includes(f.vendedor.toLocaleLowerCase())
+    )
+      return false;
+    if (f.pago && !v.metodoPago.toLocaleLowerCase().includes(f.pago.toLocaleLowerCase()))
+      return false;
+    return true;
+  });
+
   // Total estimado en pantalla (referencia): el backend calcula el definitivo
   // con el precio vigente (RF-042, RF-043).
   const totalEstimado = form.detalles.reduce((sum, d) => {
@@ -112,6 +169,23 @@ export default function VentasPage() {
     return sum + producto.precioVenta * cantidad;
   }, 0);
 
+  // Disponibilidad para una línea: el stock del producto menos lo que ya se
+  // pidió en las OTRAS líneas del mismo producto (el mismo producto puede
+  // repetirse). El backend valida exactamente lo mismo y es lo definitivo.
+  const disponibleEnLinea = (index: number): number | undefined => {
+    const d = form.detalles[index];
+    const producto = productos.find((p) => String(p.id) === d.productoId);
+    if (!producto) return undefined;
+    const enOtrasLineas = form.detalles.reduce(
+      (sum, x, i) =>
+        i !== index && x.productoId === d.productoId
+          ? sum + (Number(x.cantidad) || 0)
+          : sum,
+      0
+    );
+    return Math.max(producto.stockActual - enOtrasLineas, 0);
+  };
+
   const handleSubmit = async () => {
     setFormError(null);
 
@@ -120,12 +194,33 @@ export default function VentasPage() {
       return setFormError("La venta debe tener al menos un producto (RF-041).");
 
     const detalles: { productoId: number; cantidad: number }[] = [];
+    const requeridoPorProducto = new Map<number, { producto: Producto; cantidad: number }>();
     for (const [i, d] of form.detalles.entries()) {
       if (!d.productoId) return setFormError(`Detalle ${i + 1}: seleccione un producto.`);
       const cantidad = Number(d.cantidad);
       if (!Number.isInteger(cantidad) || cantidad <= 0)
         return setFormError(`Detalle ${i + 1}: la cantidad debe ser un entero mayor a cero.`);
+
+      const producto = productos.find((p) => String(p.id) === d.productoId);
+      if (producto) {
+        const previo = requeridoPorProducto.get(producto.id);
+        requeridoPorProducto.set(producto.id, {
+          producto,
+          cantidad: (previo?.cantidad ?? 0) + cantidad,
+        });
+      }
       detalles.push({ productoId: Number(d.productoId), cantidad });
+    }
+
+    // RF-047 / RF-025: la cantidad TOTAL por producto no puede superar el
+    // stock disponible (misma regla que aplica el backend, que es la
+    // validación definitiva). Se suma porque el producto puede repetirse.
+    for (const { producto, cantidad } of requeridoPorProducto.values()) {
+      if (cantidad > producto.stockActual)
+        return setFormError(
+          `Stock insuficiente para '${producto.nombre}': se solicitan ${cantidad} ` +
+            `y hay ${producto.stockActual} disponibles.`
+        );
     }
 
     setSaving(true);
@@ -138,6 +233,7 @@ export default function VentasPage() {
       setInfo(`Venta #${venta.id} registrada por ${fmtMoney(venta.total)}. Stock actualizado.`);
       closeForm();
       await loadVentas();
+      await loadProductos();
       setTimeout(() => setInfo(null), 4000);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Error al registrar la venta");
@@ -272,7 +368,8 @@ export default function VentasPage() {
                       <option value="">Seleccionar</option>
                       {productos.map((p) => (
                         <option key={p.id} value={p.id}>
-                          {p.nombre} ({p.codigo}) — {fmtMoney(p.precioVenta)}
+                          {p.nombre} ({p.codigo}) — {fmtMoney(p.precioVenta)} — stock:{" "}
+                          {p.stockActual}
                         </option>
                       ))}
                     </select>
@@ -285,6 +382,7 @@ export default function VentasPage() {
                       id={`v-cant-${i}`}
                       type="number"
                       min={1}
+                      max={disponibleEnLinea(i)}
                       step={1}
                       value={d.cantidad}
                       onChange={(e) => updateDetalle(i, { cantidad: e.target.value })}
@@ -392,11 +490,91 @@ export default function VentasPage() {
         </div>
       )}
 
+      {/* Búsqueda por número, cliente, vendedor y pago (client-side) */}
+      <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="f-venta-numero" className="block text-xs font-medium text-gray-600 mb-1">
+              Número de venta
+            </label>
+            <input
+              id="f-venta-numero"
+              type="text"
+              value={filtros.numero}
+              onChange={(e) => setFiltros({ ...filtros, numero: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Ej: 12"
+            />
+          </div>
+          <div>
+            <label htmlFor="f-venta-cliente" className="block text-xs font-medium text-gray-600 mb-1">
+              Cliente
+            </label>
+            <input
+              id="f-venta-cliente"
+              type="text"
+              value={filtros.cliente}
+              onChange={(e) => setFiltros({ ...filtros, cliente: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Buscar por cliente"
+            />
+          </div>
+          <div>
+            <label htmlFor="f-venta-vendedor" className="block text-xs font-medium text-gray-600 mb-1">
+              Vendedor
+            </label>
+            <input
+              id="f-venta-vendedor"
+              type="text"
+              value={filtros.vendedor}
+              onChange={(e) => setFiltros({ ...filtros, vendedor: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Buscar por vendedor"
+            />
+          </div>
+          <div>
+            <label htmlFor="f-venta-pago" className="block text-xs font-medium text-gray-600 mb-1">
+              Método de pago
+            </label>
+            <input
+              id="f-venta-pago"
+              type="text"
+              value={filtros.pago}
+              onChange={(e) => setFiltros({ ...filtros, pago: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Ej: efectivo, débito, crédito, transferencia"
+            />
+          </div>
+        </div>
+        <div className="flex gap-2 mt-3">
+          <button
+            onClick={handleSearch}
+            className="bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700 transition-colors text-sm"
+          >
+            Buscar
+          </button>
+          <button
+            onClick={handleClearFilters}
+            className="bg-gray-200 text-gray-700 px-4 py-1.5 rounded-md hover:bg-gray-300 transition-colors text-sm"
+          >
+            Limpiar
+          </button>
+        </div>
+      </div>
+
       {!loading && !error && ventas.length === 0 && (
         <p className="text-gray-600">No hay ventas registradas.</p>
       )}
 
-      {!loading && ventas.length > 0 && (
+      {!loading && ventas.length > 0 && ventasFiltradas.length === 0 && (
+        <p className="text-gray-600">No hay resultados para la búsqueda.</p>
+      )}
+
+      {!loading && ventasFiltradas.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
           <table className="min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
@@ -412,7 +590,7 @@ export default function VentasPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {ventas.map((v) => (
+              {ventasFiltradas.map((v) => (
                 <tr key={v.id} className="hover:bg-gray-50">
                   <td className="px-3 py-2 text-sm text-gray-900 font-mono">{v.id}</td>
                   <td className="px-3 py-2 text-sm text-gray-900">{fmtFecha(v.fecha)}</td>

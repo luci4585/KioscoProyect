@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/services/api";
-import { Producto, Rubro } from "@/types";
+import { Producto, Proveedor, Rubro } from "@/types";
 
 interface ProductoFormData {
   nombre: string;
@@ -12,6 +12,10 @@ interface ProductoFormData {
   precioVenta: string;
   costo: string;
   stockMinimo: string;
+  // Relación N:M: ids de proveedores tildados y su precio de compra
+  // (string para manejarlos en el formulario; vacío = sin precio).
+  proveedorIds: string[];
+  precios: Record<string, string>;
 }
 
 interface Filtros {
@@ -30,6 +34,8 @@ const emptyForm: ProductoFormData = {
   precioVenta: "",
   costo: "",
   stockMinimo: "0",
+  proveedorIds: [],
+  precios: {},
 };
 
 const emptyFiltros: Filtros = {
@@ -43,6 +49,7 @@ const emptyFiltros: Filtros = {
 export default function ProductosPage() {
   const [productos, setProductos] = useState<Producto[]>([]);
   const [rubros, setRubros] = useState<Rubro[]>([]);
+  const [proveedores, setProveedores] = useState<Proveedor[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -82,6 +89,10 @@ export default function ProductosPage() {
     api
       .get<Rubro[]>("/api/Rubros")
       .then(setRubros)
+      .catch(() => undefined);
+    api
+      .get<Proveedor[]>("/api/Proveedores")
+      .then(setProveedores)
       .catch(() => undefined);
   }, []);
 
@@ -144,6 +155,12 @@ export default function ProductosPage() {
       precioVenta: String(producto.precioVenta),
       costo: String(producto.costo),
       stockMinimo: String(producto.stockMinimo),
+      proveedorIds: (producto.proveedorPrecios ?? []).map((x) => String(x.proveedorId)),
+      precios: Object.fromEntries(
+        (producto.proveedorPrecios ?? [])
+          .filter((x) => x.precioCompra != null)
+          .map((x) => [String(x.proveedorId), String(x.precioCompra)])
+      ),
     });
     setFormError(null);
     setShowForm(true);
@@ -174,6 +191,16 @@ export default function ProductosPage() {
     if (Number.isNaN(stockMinimo) || stockMinimo < 0)
       return setFormError("El stock mínimo no puede ser negativo.");
 
+    // Precio de compra por proveedor: vacío o mayor a cero (un 0 no es
+    // un precio válido; el backend lo rechaza igual, RNF-051).
+    for (const id of form.proveedorIds) {
+      const crudo = form.precios[id]?.trim();
+      if (!crudo) continue;
+      const precio = Number(crudo);
+      if (Number.isNaN(precio) || precio <= 0)
+        return setFormError("El precio de compra debe ser mayor a cero o quedar vacío.");
+    }
+
     const payload = {
       nombre: form.nombre.trim(),
       descripcion: form.descripcion.trim() || null,
@@ -182,6 +209,14 @@ export default function ProductosPage() {
       precioVenta,
       costo,
       stockMinimo,
+      // Relación N:M: asociación + precio por proveedor (vacío = sin precio).
+      proveedorPrecios: form.proveedorIds.map((id) => {
+        const crudo = form.precios[id]?.trim();
+        return {
+          proveedorId: Number(id),
+          precioCompra: crudo ? Number(crudo) : null,
+        };
+      }),
     };
 
     setSaving(true);
@@ -457,6 +492,72 @@ export default function ProductosPage() {
                 onChange={(e) => setForm({ ...form, descripcion: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 rounded-md text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
+            </div>
+
+            {/* Relación N:M producto ↔ proveedor: un producto puede ofrecerse
+                a varios proveedores, con su precio de compra. Sin proveedor
+                asignado el producto no puede registrarse en una compra; el
+                precio vacío hace que "Nueva compra" use el costo del
+                producto. */}
+            <div className="md:col-span-2 lg:col-span-3">
+              <p className="block text-sm font-medium text-gray-700 mb-1">
+                Proveedores que ofrecen el producto (opcional)
+              </p>
+              <p className="text-xs text-gray-500 mb-2">
+                Un producto puede ofrecerse a varios proveedores. Cargá el precio de compra
+                acordado con cada uno (vacío = se usa el costo del producto). Los productos sin
+                proveedor no podrán registrarse en una compra.
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 border border-gray-200 rounded-md p-3">
+                {proveedores.filter((p) => p.activo).length === 0 && (
+                  <p className="text-sm text-gray-500">No hay proveedores activos cargados.</p>
+                )}
+                {proveedores
+                  .filter((p) => p.activo)
+                  .map((p) => {
+                    const tildado = form.proveedorIds.includes(String(p.id));
+                    return (
+                      <div key={p.id} className="flex items-center gap-2">
+                        <label
+                          htmlFor={`p-prov-${p.id}`}
+                          className="flex items-center gap-2 text-sm text-gray-700 flex-1"
+                        >
+                          <input
+                            id={`p-prov-${p.id}`}
+                            type="checkbox"
+                            checked={tildado}
+                            onChange={(e) =>
+                              setForm({
+                                ...form,
+                                proveedorIds: e.target.checked
+                                  ? [...form.proveedorIds, String(p.id)]
+                                  : form.proveedorIds.filter((id) => id !== String(p.id)),
+                              })
+                            }
+                          />
+                          {p.razonSocial}
+                        </label>
+                        <input
+                          id={`p-precio-${p.id}`}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          placeholder="sin precio"
+                          title="Precio de compra con este proveedor (vacío = costo del producto)"
+                          disabled={!tildado}
+                          value={form.precios[String(p.id)] ?? ""}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              precios: { ...form.precios, [String(p.id)]: e.target.value },
+                            })
+                          }
+                          className="w-28 px-2 py-1 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100"
+                        />
+                      </div>
+                    );
+                  })}
+              </div>
             </div>
           </div>
 

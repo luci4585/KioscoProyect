@@ -32,7 +32,8 @@ public class ProductosControllerTests : IDisposable
             new ProductoService(
                 new ProductoRepository(_context),
                 new RubroRepository(_context),
-                new StockRepository(_context)),
+                new StockRepository(_context),
+                new ProveedorRepository(_context)),
             new ProductoCreateValidator(),
             new ProductoUpdateValidator());
     }

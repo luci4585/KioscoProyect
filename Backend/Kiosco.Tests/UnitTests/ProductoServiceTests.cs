@@ -28,7 +28,8 @@ public class ProductoServiceTests : IDisposable
         _service = new ProductoService(
             new ProductoRepository(_context),
             new RubroRepository(_context),
-            new StockRepository(_context));
+            new StockRepository(_context),
+            new ProveedorRepository(_context));
     }
 
     public void Dispose() => _context.Dispose();
@@ -274,5 +275,127 @@ public class ProductoServiceTests : IDisposable
 
         resultado.PrecioVenta.Should().Be(999.99m);
         resultado.Costo.Should().Be(450.50m);
+    }
+
+    // ── Relación N:M producto ↔ proveedor ──────────────────────────────────
+
+    private async Task<int> SeedProveedorAsync(string razonSocial)
+    {
+        var proveedor = new Proveedor { RazonSocial = razonSocial, Cuit = $"30{Guid.NewGuid():N}"[..11] };
+        _context.Proveedores.Add(proveedor);
+        await _context.SaveChangesAsync();
+        return proveedor.Id;
+    }
+
+    [Fact]
+    public async Task CreateAsync_AsignaVariosProveedores()
+    {
+        var rubroId = await SeedRubroAsync();
+        var proveedorA = await SeedProveedorAsync("Distribuidora A");
+        var proveedorB = await SeedProveedorAsync("Distribuidora B");
+
+        var resultado = await _service.CreateAsync(new ProductoCreateDto
+        {
+            Nombre = "Golosina",
+            Codigo = "GOL-NM",
+            RubroId = rubroId,
+            PrecioVenta = 100,
+            Costo = 60,
+            ProveedorPrecios = new List<ProveedorPrecioDto>
+            {
+                new() { ProveedorId = proveedorA },
+                new() { ProveedorId = proveedorB, PrecioCompra = 950.50m }
+            }
+        });
+
+        resultado.ProveedorPrecios.Should().HaveCount(2);
+        resultado.ProveedorPrecios.Select(x => x.ProveedorId)
+            .Should().BeEquivalentTo(new[] { proveedorA, proveedorB });
+
+        var enDb = await _context.Productos
+            .Include(p => p.ProductoProveedores)
+            .FirstAsync(p => p.Id == resultado.Id);
+        enDb.ProductoProveedores.Should().HaveCount(2, "la tabla join debe registrar los dos proveedores");
+        enDb.ProductoProveedores.Single(x => x.ProveedoresId == proveedorB).PrecioCompra
+            .Should().Be(950.50m, "el precio de compra se guarda por proveedor");
+    }
+
+    [Fact]
+    public async Task CreateAsync_ProveedorInexistente_LanzaEntityNotFound()
+    {
+        var rubroId = await SeedRubroAsync();
+        var dto = new ProductoCreateDto
+        {
+            Nombre = "X",
+            Codigo = "X-NM",
+            RubroId = rubroId,
+            PrecioVenta = 1,
+            Costo = 1,
+            ProveedorPrecios = new List<ProveedorPrecioDto> { new() { ProveedorId = 9999 } }
+        };
+
+        var act = () => _service.CreateAsync(dto);
+        await act.Should().ThrowAsync<EntityNotFoundException>();
+    }
+
+    [Fact]
+    public async Task CreateAsync_PrecioCompraCero_LanzaBusinessRule()
+    {
+        var rubroId = await SeedRubroAsync();
+        var proveedorId = await SeedProveedorAsync("Distribuidora C");
+        var dto = new ProductoCreateDto
+        {
+            Nombre = "Y",
+            Codigo = "Y-NM",
+            RubroId = rubroId,
+            PrecioVenta = 1,
+            Costo = 1,
+            ProveedorPrecios = new List<ProveedorPrecioDto>
+            {
+                new() { ProveedorId = proveedorId, PrecioCompra = 0 }
+            }
+        };
+
+        var act = () => _service.CreateAsync(dto);
+
+        // Un 0 no es un precio de compra válido (sólo vacío o mayor a cero).
+        await act.Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*mayor a cero*");
+    }
+
+    [Fact]
+    public async Task UpdateAsync_ReemplazaLaColeccionDeProveedores()
+    {
+        var producto = await SeedProductoAsync(codigo: "UP-NM");
+        var proveedorA = await SeedProveedorAsync("Distribuidora A");
+        var proveedorB = await SeedProveedorAsync("Distribuidora B");
+
+        var entidad = await _context.Productos
+            .Include(p => p.ProductoProveedores)
+            .FirstAsync(p => p.Id == producto.Id);
+        entidad.ProductoProveedores.Add(new ProductoProveedor { ProveedoresId = proveedorA });
+        await _context.SaveChangesAsync();
+
+        await _service.UpdateAsync(producto.Id, new ProductoUpdateDto
+        {
+            Nombre = producto.Nombre,
+            Codigo = producto.Codigo,
+            RubroId = producto.RubroId,
+            PrecioVenta = producto.PrecioVenta,
+            Costo = producto.Costo,
+            StockMinimo = producto.StockMinimo,
+            ProveedorPrecios = new List<ProveedorPrecioDto>
+            {
+                new() { ProveedorId = proveedorB, PrecioCompra = 123m }
+            }
+        });
+
+        var enDb = await _context.Productos
+            .Include(p => p.ProductoProveedores)
+            .FirstAsync(p => p.Id == producto.Id);
+        enDb.ProductoProveedores.Select(x => x.ProveedoresId)
+            .Should().BeEquivalentTo(new[] { proveedorB },
+                "al actualizar se reemplaza la colección completa (se quita A y se pone B)");
+        enDb.ProductoProveedores.Single().PrecioCompra.Should().Be(123m);
     }
 }

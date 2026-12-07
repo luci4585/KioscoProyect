@@ -55,13 +55,32 @@ public class VentaService : IVentaService
         decimal total = 0;
         var detalles = new List<DetalleVenta>();
 
+        // RF-047 / RF-025: la cantidad vendida no puede superar el stock
+        // disponible. Se valida AGRUPANDO por producto, porque el mismo
+        // producto puede repetirse en varias líneas de la venta: chequear
+        // línea por línea permitiría superar el stock (5 + 5 con stock 8).
+        // Esta es la validación definitiva del negocio.
+        var requeridoPorProducto = dto.Detalles
+            .GroupBy(d => d.ProductoId)
+            .ToDictionary(g => g.Key, g => g.Sum(d => d.Cantidad));
+
+        var productos = new Dictionary<int, Producto>();
+        foreach (var par in requeridoPorProducto)
+        {
+            var producto = await _productoRepository.GetByIdAsync(par.Key)
+                ?? throw new EntityNotFoundException(nameof(Producto), par.Key);
+            productos[par.Key] = producto;
+
+            if (!await _stockRepository.HayStockSuficienteAsync(par.Key, par.Value))
+                throw new BusinessRuleException(
+                    $"Stock insuficiente para '{producto.Nombre}'. " +
+                    $"Stock actual: {producto.Stock?.Cantidad ?? 0}. " +
+                    $"Cantidad solicitada: {par.Value}.");
+        }
+
         foreach (var detalleDto in dto.Detalles)
         {
-            var producto = await _productoRepository.GetByIdAsync(detalleDto.ProductoId)
-                ?? throw new EntityNotFoundException(nameof(Producto), detalleDto.ProductoId);
-
-            if (!await _stockRepository.HayStockSuficienteAsync(detalleDto.ProductoId, detalleDto.Cantidad))
-                throw new BusinessRuleException($"Stock insuficiente para '{producto.Nombre}'. Stock actual: {producto.Stock?.Cantidad ?? 0}");
+            var producto = productos[detalleDto.ProductoId];
 
             var subtotal = producto.PrecioVenta * detalleDto.Cantidad;
             total += subtotal;

@@ -16,6 +16,7 @@ public class ProductoRepository : GenericRepository<Producto>, IProductoReposito
         return await _context.Productos
             .Include(p => p.Rubro)
             .Include(p => p.Stock)
+            .Include(p => p.ProductoProveedores)
             .Where(p => p.Activo)
             .ToListAsync();
     }
@@ -25,6 +26,7 @@ public class ProductoRepository : GenericRepository<Producto>, IProductoReposito
         return await _context.Productos
             .Include(p => p.Rubro)
             .Include(p => p.Stock)
+            .Include(p => p.ProductoProveedores)
             .FirstOrDefaultAsync(p => p.Id == id);
     }
 
@@ -47,6 +49,7 @@ public class ProductoRepository : GenericRepository<Producto>, IProductoReposito
         var query = _context.Productos
             .Include(p => p.Rubro)
             .Include(p => p.Stock)
+            .Include(p => p.ProductoProveedores)
             .AsQueryable();
 
         // Estado (RF-016): por defecto solo activos; permite listar dados de baja si se pide.

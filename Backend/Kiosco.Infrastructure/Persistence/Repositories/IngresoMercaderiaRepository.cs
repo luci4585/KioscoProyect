@@ -13,8 +13,13 @@ public class IngresoMercaderiaRepository : GenericRepository<IngresoMercaderia>,
 
     public override async Task<IEnumerable<IngresoMercaderia>> GetAllAsync()
     {
+        // Detalles + Producto: el listado los incluye para que la búsqueda
+        // por producto del frontend pueda comparar contra algo (el DTO ya
+        // tenía el campo `detalles`; antes venía vacío).
         return await _context.IngresosMercaderia
             .Include(im => im.Proveedor)
+            .Include(im => im.Detalles)
+                .ThenInclude(d => d.Producto)
             .OrderByDescending(im => im.Fecha)
             .ToListAsync();
     }

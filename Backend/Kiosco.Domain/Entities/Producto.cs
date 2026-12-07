@@ -14,4 +14,8 @@ public class Producto : BaseEntity
     public Stock Stock { get; set; } = null!;
     public ICollection<DetalleVenta> DetallesVenta { get; set; } = new List<DetalleVenta>();
     public ICollection<DetalleIngresoMercaderia> DetallesIngreso { get; set; } = new List<DetalleIngresoMercaderia>();
+
+    // Relación N:M producto ↔ proveedor: la unión lleva el precio de compra
+    // pactado con cada proveedor (tabla "ProductoProveedor").
+    public ICollection<ProductoProveedor> ProductoProveedores { get; set; } = new List<ProductoProveedor>();
 }

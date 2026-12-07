@@ -21,5 +21,9 @@ public class ProductoConfiguration : IEntityTypeConfiguration<Producto>
         builder.HasOne(p => p.Rubro)
             .WithMany(r => r.Productos)
             .HasForeignKey(p => p.RubroId);
+
+        // Relación N:M producto ↔ proveedor: la unión se configura en
+        // ProductoProveedorConfiguration (tabla "ProductoProveedor", con el
+        // precio de compra pactado por proveedor).
     }
 }

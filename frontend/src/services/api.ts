@@ -44,7 +44,13 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     throw new ApiError(await extractErrorMessage(response), response.status);
   }
 
-  return response.json();
+  // PUT/DELETE responden 204 No Content (sin cuerpo). response.json() en una
+  // respuesta vacía lanza "Unexpected end of JSON input" y hace parecer que el
+  // guardado falló aunque el backend ya lo aplicó. Se parsea sólo si hay cuerpo.
+  const text = await response.text();
+  if (!text) return undefined as T;
+
+  return JSON.parse(text) as T;
 }
 
 /**
