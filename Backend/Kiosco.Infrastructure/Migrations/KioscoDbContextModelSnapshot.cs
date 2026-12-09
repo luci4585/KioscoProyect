@@ -193,7 +193,13 @@ namespace Kiosco.Infrastructure.Migrations
                     b.Property<bool>("Activo")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("Anulada")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime>("Fecha")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("FechaAnulacion")
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<DateTime>("FechaCreacion")
@@ -201,6 +207,10 @@ namespace Kiosco.Infrastructure.Migrations
 
                     b.Property<DateTime?>("FechaModificacion")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("MotivoAnulacion")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
 
                     b.Property<string>("Observaciones")
                         .HasMaxLength(500)
@@ -267,6 +277,95 @@ namespace Kiosco.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("MovimientosCaja", "kiosco_schema");
+                });
+
+            modelBuilder.Entity("Kiosco.Domain.Entities.PagoProveedor", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("Activo")
+                        .HasColumnType("boolean");
+
+                    b.Property<DateTime>("Fecha")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("FechaCreacion")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("FechaModificacion")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("Monto")
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int?>("MovimientoCajaId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Observaciones")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<short>("Origen")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)0);
+
+                    b.Property<int>("ProveedorId")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Referencia")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)");
+
+                    b.Property<int>("UsuarioId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MovimientoCajaId")
+                        .IsUnique();
+
+                    b.HasIndex("UsuarioId");
+
+                    b.HasIndex("ProveedorId", "Fecha");
+
+                    b.ToTable("PagoProveedores", "kiosco_schema", t =>
+                        {
+                            t.HasCheckConstraint("CK_PagoProveedores_OrigenCaja", "(\"MovimientoCajaId\" IS NULL) = (\"Origen\" = 1)");
+                        });
+                });
+
+            modelBuilder.Entity("Kiosco.Domain.Entities.PagoProveedorAplicacion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("Fecha")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("IngresoMercaderiaId")
+                        .HasColumnType("integer");
+
+                    b.Property<decimal>("Monto")
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<int>("PagoProveedorId")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IngresoMercaderiaId");
+
+                    b.HasIndex("PagoProveedorId");
+
+                    b.ToTable("PagoProveedorAplicaciones", "kiosco_schema");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.Permiso", b =>
@@ -1187,6 +1286,50 @@ namespace Kiosco.Infrastructure.Migrations
                     b.Navigation("Venta");
                 });
 
+            modelBuilder.Entity("Kiosco.Domain.Entities.PagoProveedor", b =>
+                {
+                    b.HasOne("Kiosco.Domain.Entities.MovimientoCaja", "MovimientoCaja")
+                        .WithMany()
+                        .HasForeignKey("MovimientoCajaId");
+
+                    b.HasOne("Kiosco.Domain.Entities.Proveedor", "Proveedor")
+                        .WithMany("Pagos")
+                        .HasForeignKey("ProveedorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Kiosco.Domain.Entities.Usuario", "Usuario")
+                        .WithMany()
+                        .HasForeignKey("UsuarioId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("MovimientoCaja");
+
+                    b.Navigation("Proveedor");
+
+                    b.Navigation("Usuario");
+                });
+
+            modelBuilder.Entity("Kiosco.Domain.Entities.PagoProveedorAplicacion", b =>
+                {
+                    b.HasOne("Kiosco.Domain.Entities.IngresoMercaderia", "IngresoMercaderia")
+                        .WithMany("Aplicaciones")
+                        .HasForeignKey("IngresoMercaderiaId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Kiosco.Domain.Entities.PagoProveedor", "PagoProveedor")
+                        .WithMany("Aplicaciones")
+                        .HasForeignKey("PagoProveedorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("IngresoMercaderia");
+
+                    b.Navigation("PagoProveedor");
+                });
+
             modelBuilder.Entity("Kiosco.Domain.Entities.Producto", b =>
                 {
                     b.HasOne("Kiosco.Domain.Entities.Rubro", "Rubro")
@@ -1287,7 +1430,14 @@ namespace Kiosco.Infrastructure.Migrations
 
             modelBuilder.Entity("Kiosco.Domain.Entities.IngresoMercaderia", b =>
                 {
+                    b.Navigation("Aplicaciones");
+
                     b.Navigation("Detalles");
+                });
+
+            modelBuilder.Entity("Kiosco.Domain.Entities.PagoProveedor", b =>
+                {
+                    b.Navigation("Aplicaciones");
                 });
 
             modelBuilder.Entity("Kiosco.Domain.Entities.Permiso", b =>
@@ -1310,6 +1460,8 @@ namespace Kiosco.Infrastructure.Migrations
             modelBuilder.Entity("Kiosco.Domain.Entities.Proveedor", b =>
                 {
                     b.Navigation("IngresosMercaderia");
+
+                    b.Navigation("Pagos");
 
                     b.Navigation("ProductoProveedores");
                 });

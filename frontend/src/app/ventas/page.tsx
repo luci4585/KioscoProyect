@@ -32,9 +32,11 @@ interface FiltrosVentas {
   cliente: string;
   vendedor: string;
   pago: string;
+  // "" = todas; "vigentes" = no anuladas; "anuladas" = anuladas (RF-050).
+  estado: string;
 }
 
-const emptyFiltros: FiltrosVentas = { numero: "", cliente: "", vendedor: "", pago: "" };
+const emptyFiltros: FiltrosVentas = { numero: "", cliente: "", vendedor: "", pago: "", estado: "" };
 
 export default function VentasPage() {
   const [ventas, setVentas] = useState<Venta[]>([]);
@@ -134,6 +136,7 @@ export default function VentasPage() {
       cliente: filtros.cliente.trim(),
       vendedor: filtros.vendedor.trim(),
       pago: filtros.pago.trim(),
+      estado: filtros.estado,
     });
 
   const handleClearFilters = () => {
@@ -157,6 +160,9 @@ export default function VentasPage() {
       return false;
     if (f.pago && !v.metodoPago.toLocaleLowerCase().includes(f.pago.toLocaleLowerCase()))
       return false;
+    // Estado (combinable con los demás filtros): "vigentes" = no anuladas.
+    if (f.estado === "vigentes" && v.anulada) return false;
+    if (f.estado === "anuladas" && !v.anulada) return false;
     return true;
   });
 
@@ -490,7 +496,7 @@ export default function VentasPage() {
         </div>
       )}
 
-      {/* Búsqueda por número, cliente, vendedor y pago (client-side) */}
+      {/* Búsqueda por número, cliente, vendedor, pago y estado (client-side) */}
       <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
@@ -548,6 +554,21 @@ export default function VentasPage() {
               className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               placeholder="Ej: efectivo, débito, crédito, transferencia"
             />
+          </div>
+          <div>
+            <label htmlFor="f-venta-estado" className="block text-xs font-medium text-gray-600 mb-1">
+              Estado
+            </label>
+            <select
+              id="f-venta-estado"
+              value={filtros.estado}
+              onChange={(e) => setFiltros({ ...filtros, estado: e.target.value })}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">Todas</option>
+              <option value="vigentes">Vigentes</option>
+              <option value="anuladas">Anuladas</option>
+            </select>
           </div>
         </div>
         <div className="flex gap-2 mt-3">

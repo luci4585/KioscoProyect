@@ -1,4 +1,5 @@
 using FluentAssertions;
+using ClosedXML.Excel;
 using Kiosco.Application.DTOs;
 using Kiosco.Application.Services;
 using Kiosco.Domain.Entities;
@@ -354,5 +355,93 @@ public class InformeServiceTests : IDisposable
         var act = () => _service.ExportarAsync("pdf", DateTime.Today, DateTime.Today);
         await act.Should().ThrowAsync<BusinessRuleException>(
             "RF-072: solo formatos soportados; el listado indica los tipos válidos");
+    }
+
+    [Fact]
+    public async Task ExportarAsync_IngresosMercaderia_ExcluyeComprasAnuladas()
+    {
+        var rubro = new Rubro { Nombre = $"Rubro {Guid.NewGuid():N}"[..14], Descripcion = "t" };
+        var proveedor = new Proveedor { RazonSocial = "Proveedor exportación" };
+        _context.AddRange(rubro, proveedor);
+        await _context.SaveChangesAsync();
+
+        var producto = new Producto
+        {
+            Nombre = "Producto exportación",
+            Codigo = $"EXP-{Guid.NewGuid():N}"[..9],
+            RubroId = rubro.Id,
+            PrecioVenta = 20m,
+            Costo = 10m,
+            StockMinimo = 1
+        };
+        _context.Productos.Add(producto);
+        await _context.SaveChangesAsync();
+
+        var hoy = DateTime.SpecifyKind(DateTime.Today, DateTimeKind.Utc);
+        _context.IngresosMercaderia.AddRange(
+            new IngresoMercaderia
+            {
+                Fecha = hoy.AddHours(9),
+                ProveedorId = proveedor.Id,
+                Detalles = new List<DetalleIngresoMercaderia>
+                {
+                    new() { ProductoId = producto.Id, Cantidad = 2, CostoUnitario = 10m }
+                }
+            },
+            new IngresoMercaderia
+            {
+                Fecha = hoy.AddHours(10),
+                ProveedorId = proveedor.Id,
+                Anulada = true,
+                FechaAnulacion = hoy.AddHours(11),
+                MotivoAnulacion = "Carga errónea",
+                Detalles = new List<DetalleIngresoMercaderia>
+                {
+                    new() { ProductoId = producto.Id, Cantidad = 3, CostoUnitario = 10m }
+                }
+            });
+        await _context.SaveChangesAsync();
+
+        var bytes = await _service.ExportarAsync("ingresos-mercaderia", hoy, hoy);
+
+        using var stream = new MemoryStream(bytes);
+        using var workbook = new XLWorkbook(stream);
+        var sheet = workbook.Worksheet(1);
+        // La hoja contiene título, encabezados y una única fila activa.
+        sheet.RangeUsed()!.RowCount().Should().Be(3,
+            "título + encabezados + 1 compra vigente; la anulada se excluye");
+        sheet.Cell(3, 1).GetValue<int>().Should().BeGreaterThan(0);
+        sheet.Cell(4, 1).IsEmpty().Should().BeTrue("la compra anulada no se exporta");
+    }
+
+    [Fact]
+    public async Task ExportarAsync_Ventas_IncluyeAnuladasYLasIdentifica()
+    {
+        var hoy = DateTime.SpecifyKind(DateTime.Today, DateTimeKind.Utc);
+        var usuarioId = await SeedUsuarioAsync();
+        var productoId = await SeedProductoAsync();
+
+        var activaId = await SeedVentaAsync(usuarioId, productoId, 1, 150, hoy.AddHours(9));
+        var anuladaId = await SeedVentaAsync(
+            usuarioId, productoId, 2, 150, hoy.AddHours(10), anulada: true);
+
+        var bytes = await _service.ExportarAsync("ventas", hoy, hoy);
+
+        using var stream = new MemoryStream(bytes);
+        using var workbook = new XLWorkbook(stream);
+        var sheet = workbook.Worksheet(1);
+        sheet.RangeUsed()!.RowCount().Should().Be(4,
+            "título + encabezados + venta vigente + venta anulada");
+        sheet.Cell(2, 7).GetValue<string>().Should().Be("Anulada");
+
+        var filas = Enumerable.Range(3, 2).Select(r => new
+        {
+            Id = sheet.Cell(r, 1).GetValue<int>(),
+            Estado = sheet.Cell(r, 7).GetValue<string>()
+        });
+        filas.Should().Contain(f => f.Id == activaId && f.Estado == "No",
+            "la venta vigente se identifica como No");
+        filas.Should().Contain(f => f.Id == anuladaId && f.Estado == "Sí",
+            "la venta anulada se incluye y se identifica como Sí");
     }
 }

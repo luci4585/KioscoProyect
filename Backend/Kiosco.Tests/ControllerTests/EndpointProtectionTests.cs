@@ -229,6 +229,12 @@ public class EndpointProtectionTests
         GetAction(nameof(IngresosMercaderiaController), nameof(IngresosMercaderiaController.CreateIngreso))!
             .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
             .Should().Be("stock.gestionar");
+
+        // Anulación (Etapa 5): revierte stock → también es un movimiento de
+        // stock y reutiliza el permiso existente (sin permisos nuevos).
+        GetAction(nameof(IngresosMercaderiaController), nameof(IngresosMercaderiaController.AnularIngreso))!
+            .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
+            .Should().Be("stock.gestionar");
     }
 
     [Fact]
@@ -335,5 +341,33 @@ public class EndpointProtectionTests
 
         attribute.Codigo.Should().Be("rubros.gestionar");
         attribute.Policy.Should().Be("Permission:rubros.gestionar");
+    }
+
+    // ── Cuenta corriente de proveedores ─────────────────────────────────────
+
+    [Fact]
+    public void CuentaCorrienteProveedores_TodosLosEndpoints_RequierenCajaMovimientos()
+    {
+        // Un pago siempre sale de caja: consulta, registro y conciliación
+        // exigen el mismo permiso (RF-052).
+        GetAction(nameof(CuentaCorrienteProveedorController),
+            nameof(CuentaCorrienteProveedorController.GetCuentaCorriente))!
+            .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
+            .Should().Be("caja.movimientos");
+
+        GetAction(nameof(CuentaCorrienteProveedorController),
+            nameof(CuentaCorrienteProveedorController.RegistrarPago))!
+            .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
+            .Should().Be("caja.movimientos");
+
+        GetAction(nameof(PagosProveedorController),
+            nameof(PagosProveedorController.Aplicar))!
+            .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
+            .Should().Be("caja.movimientos");
+
+        GetAction(nameof(PagosProveedorController),
+            nameof(PagosProveedorController.AplicarAutomatica))!
+            .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
+            .Should().Be("caja.movimientos", "la aplicación automática mueve deuda como la manual");
     }
 }

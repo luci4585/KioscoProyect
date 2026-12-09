@@ -30,3 +30,16 @@ public class IngresoMercaderiaCreateValidator : AbstractValidator<IngresoMercade
         });
     }
 }
+
+/// <summary>
+/// Anulación de una compra — Etapa 5. El motivo es opcional (sólo se
+/// limita su longitud).
+/// </summary>
+public class AnularIngresoValidator : AbstractValidator<AnularIngresoDto>
+{
+    public AnularIngresoValidator()
+    {
+        RuleFor(x => x.Motivo)
+            .MaximumLength(200).WithMessage("El motivo no puede exceder 200 caracteres");
+    }
+}

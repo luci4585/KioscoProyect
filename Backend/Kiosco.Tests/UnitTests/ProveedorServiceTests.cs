@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Kiosco.Application.Configuration;
 using Kiosco.Application.DTOs;
 using Kiosco.Application.Services;
 using Kiosco.Domain.Entities;
@@ -25,7 +26,14 @@ public class ProveedorServiceTests : IDisposable
             .Options;
 
         _context = new KioscoDbContext(options);
-        _service = new ProveedorService(new ProveedorRepository(_context));
+        _service = new ProveedorService(
+            new ProveedorRepository(_context),
+            new PagoProveedorService(
+                new PagoProveedorRepository(_context),
+                new ProveedorRepository(_context),
+                new IngresoMercaderiaRepository(_context),
+                new CajaRepository(_context),
+                new CuentaCorrienteOptions()));
     }
 
     public void Dispose() => _context.Dispose();

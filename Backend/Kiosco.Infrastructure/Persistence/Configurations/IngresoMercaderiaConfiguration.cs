@@ -10,6 +10,7 @@ public class IngresoMercaderiaConfiguration : IEntityTypeConfiguration<IngresoMe
     {
         builder.HasKey(im => im.Id);
         builder.Property(im => im.Observaciones).HasMaxLength(500);
+        builder.Property(im => im.MotivoAnulacion).HasMaxLength(200);
 
         builder.HasOne(im => im.Proveedor)
             .WithMany(p => p.IngresosMercaderia)

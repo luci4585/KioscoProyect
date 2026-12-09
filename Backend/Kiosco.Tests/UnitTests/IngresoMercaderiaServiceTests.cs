@@ -11,8 +11,9 @@ namespace Kiosco.Tests.UnitTests;
 
 /// <summary>
 /// Tests de servicio de ingreso de mercadería — Etapa 8 (RoadMap §11;
-/// RF-036 a RF-039). Verificación central: el ingreso actualiza el stock (RF-038).
-/// Sobre base de datos en memoria (SDD §30.10).
+/// RF-036 a RF-039) y Etapa 5 (anulación de compras). Verificación central:
+/// el ingreso actualiza el stock (RF-038) y la anulación lo revierte sin
+/// reversión parcial. Sobre base de datos en memoria (SDD §30.10).
 /// </summary>
 public class IngresoMercaderiaServiceTests : IDisposable
 {
@@ -311,5 +312,132 @@ public class IngresoMercaderiaServiceTests : IDisposable
         var stock = await _context.Stocks.FirstAsync(s => s.ProductoId == productoId);
         stock.Cantidad.Should().Be(10, "el stock no debe modificarse si el ingreso falla");
         (await _context.IngresosMercaderia.CountAsync()).Should().Be(0, "no debe crearse nada");
+    }
+
+    // ── Etapa 5: anulación de compras ───────────────────────────────────────
+
+    /// <summary>Compra a través del servicio real (también incorpora stock).</summary>
+    private async Task<int> CrearCompraAsync(
+        int proveedorId, params (int ProductoId, int Cantidad, decimal Costo)[] lineas)
+    {
+        var dto = new IngresoMercaderiaCreateDto
+        {
+            ProveedorId = proveedorId,
+            Detalles = lineas
+                .Select(l => new DetalleIngresoMercaderiaCreateDto
+                {
+                    ProductoId = l.ProductoId,
+                    Cantidad = l.Cantidad,
+                    CostoUnitario = l.Costo
+                })
+                .ToList()
+        };
+        var creado = await _service.CreateAsync(dto);
+        return creado.Id;
+    }
+
+    private async Task<int> StockAsync(int productoId) =>
+        (await _context.Stocks.SingleAsync(s => s.ProductoId == productoId)).Cantidad;
+
+    [Fact]
+    public async Task AnularAsync_CompraSinPagos_RevierteElStock()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoId = await SeedProductoAsync("ANU-1", stockCantidad: 0, proveedorId: proveedorId);
+        var compraId = await CrearCompraAsync(proveedorId, (productoId, 10, 60m));
+
+        (await StockAsync(productoId)).Should().Be(10, "la compra incorporó 10 unidades");
+
+        var dto = await _service.AnularAsync(compraId, "carga errónea");
+
+        dto.Anulada.Should().BeTrue();
+        dto.FechaAnulacion.Should().NotBeNull();
+        dto.MotivoAnulacion.Should().Be("carga errónea");
+        dto.Detalles.Should().HaveCount(1, "se conserva el detalle original");
+        dto.Detalles[0].Cantidad.Should().Be(10, "y también sus cantidades");
+
+        (await StockAsync(productoId)).Should().Be(0, "stock revertido");
+        (await _context.MovimientosCaja.CountAsync()).Should().Be(0,
+            "la anulación no toca caja");
+    }
+
+    [Fact]
+    public async Task AnularAsync_SinStockSuficiente_BloqueaSinModificarNada()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoId = await SeedProductoAsync("ANU-2", stockCantidad: 0, proveedorId: proveedorId);
+        var compraId = await CrearCompraAsync(proveedorId, (productoId, 10, 60m));
+
+        // Se vendieron 7 unidades: quedan 3 y faltan 7 para revertir.
+        var stock = await _context.Stocks.SingleAsync(s => s.ProductoId == productoId);
+        stock.Cantidad = 3;
+        await _context.SaveChangesAsync();
+
+        var act = () => _service.AnularAsync(compraId, null);
+        await act.Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*No hay stock suficiente*");
+
+        (await StockAsync(productoId)).Should().Be(3, "el stock no se modificó");
+
+        var compra = await _context.IngresosMercaderia.SingleAsync(i => i.Id == compraId);
+        compra.Anulada.Should().BeFalse(
+            "no puede quedar anulada si la reversión no se completó");
+        compra.FechaAnulacion.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnularAsync_SinStockEnUnProducto_NoModificaLosDemas()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoA = await SeedProductoAsync("ANU-A", stockCantidad: 0, proveedorId: proveedorId);
+        var productoB = await SeedProductoAsync("ANU-B", stockCantidad: 0, proveedorId: proveedorId);
+        var compraId = await CrearCompraAsync(
+            proveedorId, (productoA, 10, 60m), (productoB, 10, 40m));
+
+        // Sólo el producto B se quedó sin stock (se vendieron sus unidades).
+        var stockB = await _context.Stocks.SingleAsync(s => s.ProductoId == productoB);
+        stockB.Cantidad = 3;
+        await _context.SaveChangesAsync();
+
+        var act = () => _service.AnularAsync(compraId, null);
+        await act.Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*No hay stock suficiente*");
+
+        (await StockAsync(productoA)).Should().Be(10,
+            "sin reversión parcial: el producto con stock no se toca");
+        (await StockAsync(productoB)).Should().Be(3, "y el que falta tampoco cambia");
+
+        var compra = await _context.IngresosMercaderia.SingleAsync(i => i.Id == compraId);
+        compra.Anulada.Should().BeFalse();
+        (await _context.DetallesIngresoMercaderia
+            .CountAsync(d => d.IngresoMercaderiaId == compraId)).Should().Be(2,
+            "los detalles se conservan íntegros");
+    }
+
+    [Fact]
+    public async Task AnularAsync_DosVeces_LanzaBusinessRule()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoId = await SeedProductoAsync("ANU-3", stockCantidad: 0, proveedorId: proveedorId);
+        var compraId = await CrearCompraAsync(proveedorId, (productoId, 5, 60m));
+
+        var primera = await _service.AnularAsync(compraId, null);
+        primera.Anulada.Should().BeTrue();
+        primera.MotivoAnulacion.Should().BeNull("el motivo es opcional");
+        (await StockAsync(productoId)).Should().Be(0);
+
+        var act = () => _service.AnularAsync(compraId, null);
+        await act.Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*ya está anulada*");
+
+        // La segunda tentativa no revierte el stock dos veces.
+        (await StockAsync(productoId)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AnularAsync_CompraInexistente_LanzaEntityNotFound()
+    {
+        var act = () => _service.AnularAsync(9999, null);
+        await act.Should().ThrowAsync<EntityNotFoundException>();
     }
 }

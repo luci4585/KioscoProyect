@@ -71,9 +71,13 @@ public class VentaServiceTests : IDisposable
         return usuario.Id;
     }
 
-    private async Task<int> SeedClienteAsync(string nombre = "Cliente", string apellido = "Ejemplo")
+    private async Task<int> SeedClienteAsync(
+        string nombre = "Cliente", string apellido = "Ejemplo", bool activo = true)
     {
-        var cliente = new Cliente { Nombre = nombre, Apellido = apellido, Documento = "30111222" };
+        var cliente = new Cliente
+        {
+            Nombre = nombre, Apellido = apellido, Documento = "30111222", Activo = activo
+        };
         _context.Clientes.Add(cliente);
         await _context.SaveChangesAsync();
         return cliente.Id;
@@ -281,6 +285,30 @@ public class VentaServiceTests : IDisposable
         }, usuarioId);
 
         venta.ClienteId.Should().BeNull("RF-045: la asociación de cliente es opcional");
+        (await _context.Ventas.CountAsync()).Should().Be(1,
+            "regresión: la venta sin cliente se persiste igual");
+    }
+
+    [Fact]
+    public async Task CreateAsync_ClienteInactivo_LanzaBusinessRule()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var clienteId = await SeedClienteAsync("Cliente", "Dado de baja", activo: false);
+        var productoId = await SeedProductoAsync();
+
+        var act = () => _service.CreateAsync(new VentaCreateDto
+        {
+            ClienteId = clienteId,
+            MetodoPago = "Efectivo",
+            Detalles = new List<DetalleVentaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 1 }
+            }
+        }, usuarioId);
+
+        await act.Should().ThrowAsync<BusinessRuleException>(
+            "un cliente dado de baja no puede asociarse a una venta");
+        (await _context.Ventas.CountAsync()).Should().Be(0);
     }
 
     [Fact]

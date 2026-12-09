@@ -52,6 +52,63 @@ export interface Proveedor {
   direccion?: string;
   activo: boolean;
   fechaCreacion: string;
+  /** Deuda confirmada (compras bajo seguimiento). Calculado, no almacenado. */
+  saldoPendiente: number;
+  /** Ver CuentaCorrienteEstados del backend. */
+  estadoCuenta: string;
+  /** Última compra registrada; null = sin compras. */
+  fechaUltimaCompra?: string | null;
+}
+
+export interface PagoAplicacion {
+  ingresoMercaderiaId: number;
+  monto: number;
+  fecha: string;
+  /** La compra destino fue anulada: no computa en saldo ni en crédito. */
+  compraAnulada?: boolean;
+}
+
+export interface PagoProveedor {
+  id: number;
+  fecha: string;
+  proveedorId: number;
+  monto: number;
+  montoAplicado: number;
+  montoSinAplicar: number;
+  estado: string;
+  /** 0 = Sistema (con egreso de caja), 1 = Histórico (sin caja). */
+  origen: number;
+  referencia?: string | null;
+  observaciones?: string | null;
+  usuarioNombre: string;
+  aplicaciones: PagoAplicacion[];
+}
+
+export interface CompraCuentaCorriente {
+  id: number;
+  fecha: string;
+  total: number;
+  /** null = sin información de pago (histórica no conciliada). */
+  pagado: number | null;
+  /** null = sin información de pago (histórica no conciliada). */
+  saldo: number | null;
+  estado: string;
+  historica: boolean;
+}
+
+export interface CuentaCorriente {
+  proveedorId: number;
+  proveedorNombre: string;
+  totalComprasSeguimiento: number;
+  pagadoAplicadoSeguimiento: number;
+  saldoConfirmado: number;
+  historicoNoConciliado: number;
+  historicoSaldoRestante: number;
+  creditoSinAplicar: number;
+  /** null = seguimiento sin activar (modo conservador). */
+  fechaInicioSeguimiento: string | null;
+  compras: CompraCuentaCorriente[];
+  pagos: PagoProveedor[];
 }
 
 export interface Stock {
@@ -79,6 +136,10 @@ export interface IngresoMercaderia {
   proveedorNombre: string;
   observaciones?: string;
   detalles: DetalleIngresoMercaderia[];
+  /** Compra anulada: se conserva el registro pero no computa en la deuda. */
+  anulada: boolean;
+  fechaAnulacion?: string | null;
+  motivoAnulacion?: string | null;
 }
 
 export interface DetalleVenta {

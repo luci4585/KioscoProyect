@@ -3,6 +3,7 @@ using Google.Apis.Auth.OAuth2;
 using Kiosco.API.Authorization;
 using Kiosco.API.Middleware;
 using Kiosco.Application;
+using Kiosco.Application.Configuration;
 using Kiosco.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -21,6 +22,13 @@ builder.Host.UseSerilog();
 
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
+
+// Cuenta corriente de proveedores: fecha real de activación del seguimiento.
+// Vacía/ausente = modo conservador (ninguna compra bajo seguimiento).
+builder.Services.AddSingleton(new CuentaCorrienteOptions
+{
+    FechaInicioSeguimiento = builder.Configuration["CuentaCorriente:FechaInicioSeguimiento"]
+});
 
 builder.Services.AddAuthentication("Firebase")
     .AddScheme<AuthenticationSchemeOptions, FirebaseAuthHandler>("Firebase", null);

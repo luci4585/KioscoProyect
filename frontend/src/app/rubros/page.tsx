@@ -9,7 +9,14 @@ interface RubroFormData {
   descripcion: string;
 }
 
+interface FiltrosRubros {
+  nombre: string;
+  descripcion: string;
+}
+
 const emptyForm: RubroFormData = { nombre: "", descripcion: "" };
+
+const emptyFiltros: FiltrosRubros = { nombre: "", descripcion: "" };
 
 export default function RubrosPage() {
   const [rubros, setRubros] = useState<Rubro[]>([]);
@@ -23,6 +30,11 @@ export default function RubrosPage() {
   const [form, setForm] = useState<RubroFormData>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Búsqueda (client-side): se aplica sobre la lista ya cargada, sin cambiar
+  // el orden, los permisos ni las funciones de alta/edición/baja.
+  const [filtros, setFiltros] = useState<FiltrosRubros>(emptyFiltros);
+  const [filtrosAplicados, setFiltrosAplicados] = useState<FiltrosRubros>(emptyFiltros);
 
   const loadRubros = useCallback(async () => {
     try {
@@ -127,6 +139,33 @@ export default function RubrosPage() {
     }
   };
 
+  const handleSearch = () =>
+    setFiltrosAplicados({
+      nombre: filtros.nombre.trim(),
+      descripcion: filtros.descripcion.trim(),
+    });
+
+  const handleClearFilters = () => {
+    setFiltros(emptyFiltros);
+    setFiltrosAplicados(emptyFiltros);
+  };
+
+  // Case-insensitive sobre lo que ya está en memoria: nombre y descripción
+  // (los campos de texto del listado).
+  const rubrosFiltrados = rubros.filter((r) => {
+    if (
+      filtrosAplicados.nombre &&
+      !r.nombre.toLocaleLowerCase().includes(filtrosAplicados.nombre.toLocaleLowerCase())
+    )
+      return false;
+    if (
+      filtrosAplicados.descripcion &&
+      !(r.descripcion ?? "").toLocaleLowerCase().includes(filtrosAplicados.descripcion.toLocaleLowerCase())
+    )
+      return false;
+    return true;
+  });
+
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
@@ -152,6 +191,55 @@ export default function RubrosPage() {
           {info}
         </p>
       )}
+
+      {/* Búsqueda por nombre y descripción (client-side: no cambia el orden,
+          los permisos ni las funciones de alta/edición/baja) */}
+      <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="f-rubro-nombre" className="block text-xs font-medium text-gray-600 mb-1">
+              Nombre
+            </label>
+            <input
+              id="f-rubro-nombre"
+              type="text"
+              value={filtros.nombre}
+              onChange={(e) => setFiltros({ ...filtros, nombre: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Buscar por nombre"
+            />
+          </div>
+          <div>
+            <label htmlFor="f-rubro-descripcion" className="block text-xs font-medium text-gray-600 mb-1">
+              Descripción
+            </label>
+            <input
+              id="f-rubro-descripcion"
+              type="text"
+              value={filtros.descripcion}
+              onChange={(e) => setFiltros({ ...filtros, descripcion: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
+              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Buscar por descripción"
+            />
+          </div>
+        </div>
+        <div className="flex gap-2 mt-3">
+          <button
+            onClick={handleSearch}
+            className="bg-blue-600 text-white px-4 py-1.5 rounded-md hover:bg-blue-700 transition-colors text-sm"
+          >
+            Buscar
+          </button>
+          <button
+            onClick={handleClearFilters}
+            className="bg-gray-200 text-gray-700 px-4 py-1.5 rounded-md hover:bg-gray-300 transition-colors text-sm"
+          >
+            Limpiar
+          </button>
+        </div>
+      </div>
 
       {showForm && (
         <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
@@ -221,7 +309,11 @@ export default function RubrosPage() {
         <p className="text-gray-600">No hay rubros registrados.</p>
       )}
 
-      {!loading && !error && rubros.length > 0 && (
+      {!loading && !error && rubros.length > 0 && rubrosFiltrados.length === 0 && (
+        <p className="text-gray-600">No hay resultados para la búsqueda.</p>
+      )}
+
+      {!loading && !error && rubrosFiltrados.length > 0 && (
         <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
           <table className="min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
@@ -241,7 +333,7 @@ export default function RubrosPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {rubros.map((rubro) => (
+              {rubrosFiltrados.map((rubro) => (
                 <tr key={rubro.id} className="hover:bg-gray-50">
                   <td className="px-4 py-3 text-sm text-gray-900">
                     {rubro.nombre}

@@ -129,6 +129,9 @@ public static class EntityMapper
         ProveedorId = entity.ProveedorId,
         ProveedorNombre = entity.Proveedor?.RazonSocial ?? string.Empty,
         Observaciones = entity.Observaciones,
+        Anulada = entity.Anulada,
+        FechaAnulacion = entity.FechaAnulacion,
+        MotivoAnulacion = entity.MotivoAnulacion,
         Detalles = entity.Detalles?.Select(d => d.ToDto()).ToList() ?? new List<DetalleIngresoMercaderiaDto>()
     };
 

@@ -14,15 +14,19 @@
 ```
 Base de datos (una sola instancia PostgreSQL compartida con otros proyectos)
 ├── public                          ← SOLO objetos técnicos de EF Core
-│   └── __EFMigrationsHistory       (1 fila: 20260913230009_InitialCreate · EF 9.0.20)
-└── kiosco_schema                   ← TODO el dominio de este proyecto (15 tablas)
+│   └── __EFMigrationsHistory       (5 filas: InitialCreate,
+│                                   ProductoProveedorPrecioCompra,
+│                                   PagoProveedores, PagoHistoricos,
+│                                   AnulacionCompras)
+└── kiosco_schema                   ← TODO el dominio de este proyecto (18 tablas)
     ├── Usuarios, Roles, Permisos, RolPermisos
-    ├── Rubros, Productos, Stocks
+    ├── Rubros, Productos, ProductoProveedor, Stocks
     ├── Clientes, Proveedores
     ├── Ventas, DetallesVenta
     ├── Cajas, MovimientosCaja
-    └── IngresosMercaderia, DetallesIngresoMercaderia
-    + 14 secuencias (identity) · 20 índices IX + 15 PK · 17 claves foráneas
+    ├── IngresosMercaderia, DetallesIngresoMercaderia
+    └── PagoProveedores, PagoProveedorAplicaciones
+    + 44 índices · 24 claves foráneas (verificación de lectura, 08/12/2026)
 ```
 
 **Mecanismos que lo sostienen (verificados):**
@@ -142,12 +146,21 @@ Start Command:  npm start
 
 ### 4.1 Backup autorizado
 `kiosco_db_kiosco_schema_20261122.dump` (formato custom `-Fc`, generado desde el estado
-con `kiosco_schema`; incluye `CREATE SCHEMA kiosco_schema`, las 15 tablas con datos,
+con `kiosco_schema`; incluye `CREATE SCHEMA kiosco_schema`, las 15 tablas con datos del
+estado del 22/11/2026 (anteriores a M1/M2; ver la nota de actualización más abajo),
 secuencias, índices, PKs, 17 FK y `public.__EFMigrationsHistory`).
 
 > **Backup anterior** (`kiosco_db_backup_20261122.dump`, Fase 1): sus tablas están en
 > `public` (se generó **antes** del movimiento). **No usar para Render** salvo que se
 > le aplique después el script de 15 `ALTER TABLE ... SET SCHEMA`.
+>
+> ⚠️ **Actualizado 08/12/2026:** este dump es anterior a las migraciones
+> `20261208004940_PagoProveedores`, `20261208194103_PagoHistoricos` (M1) y
+> `20261208221713_AnulacionCompras` (M2), por lo que **no incluye** las tablas
+> `PagoProveedores` / `PagoProveedorAplicaciones` ni las columnas `Anulada`,
+> `FechaAnulacion` y `MotivoAnulacion` de `IngresosMercaderia`. Para desplegar el
+> estado actual debe generarse un dump nuevo **con autorización expresa**; no se
+> generó ni modificó ningún backup durante la formalización documental.
 
 ### 4.2 Comando de restore
 ```powershell
@@ -195,23 +208,28 @@ pg_restore --host=<host>.render.com --port=5432 --username=<usuario_render> `
 -- 5.1 Estructura
 SELECT table_schema, count(*) FROM information_schema.tables
  WHERE table_schema IN ('public','kiosco_schema') GROUP BY 1;
--- Esperado: kiosco_schema = 15 ; public = 1 (__EFMigrationsHistory)
+-- Esperado: kiosco_schema = 18 ; public = 1 (__EFMigrationsHistory) (verificado 08/12/2026)
 
 -- 5.2 Historial EF en public
 SELECT * FROM public."__EFMigrationsHistory";
--- Esperado: 20260913230009_InitialCreate · EF 9.0.20 (1 fila)
+-- Esperado (08/12/2026, 5 filas): 20260913230009_InitialCreate · 9.0.20;
+-- 20261207214144_ProductoProveedorPrecioCompra · 9.0.23;
+-- 20261208004940_PagoProveedores · 9.0.23;
+-- 20261208194103_PagoHistoricos · 9.0.23 (M1, APLICADA en kiosco_db);
+-- 20261208221713_AnulacionCompras · 9.0.23 (M2, APLICADA en kiosco_db)
 
 -- 5.3 Integridad referencial (0 huérfanos esperados)
 SELECT count(*) FROM kiosco_schema."DetallesVenta" d
   LEFT JOIN kiosco_schema."Ventas" v ON v."Id" = d."VentaId" WHERE v."Id" IS NULL;
 
--- 5.4 Conteos = baseline (semilla de producción)
+-- 5.4 Conteos = baseline actualizado (verificación de lectura en kiosco_db, 08/12/2026)
 -- Roles 3 · Permisos 18 · RolPermisos 38 · Usuarios 16 · Rubros 7 · Productos 24 ·
--- Stocks 24 · Clientes 16 · Proveedores 14 · Ventas 8 · DetallesVenta 8 · Cajas 6 ·
--- MovimientosCaja 12 · IngresosMercaderia 5 · DetallesIngresoMercaderia 5
+-- Stocks 24 · Clientes 16 · Proveedores 14 · Ventas 8 · DetallesVenta 8 · Cajas 7 ·
+-- MovimientosCaja 12 · IngresosMercaderia 7 · DetallesIngresoMercaderia 8 ·
+-- PagoProveedores 0 · PagoProveedorAplicaciones 0
 
--- 5.5 Índices (36 = 35 en kiosco_schema + 1 del historial en public)
-SELECT count(*) FROM pg_indexes WHERE schemaname = 'kiosco_schema';  -- 35
+-- 5.5 Índices (44 en kiosco_schema, verificado el 08/12/2026)
+SELECT count(*) FROM pg_indexes WHERE schemaname = 'kiosco_schema';  -- 44
 ```
 
 **Smoke funcional (E2E):** login admin → `GET /api/Rubros` (7) → `GET /api/Productos`
@@ -272,6 +290,22 @@ Configuración por índices, en el dashboard de Render:
 9. **Compatibilidad de Render nativo con .NET 9 (SIN verificar — bloqueante para el
    despliegue):** comandos de build/start del runtime nativo de Render con .NET 9,
    SDK disponible en su entorno de build y manejo de `PORT`/start command — **ver §9**.
+10. **Limitación de rollback de la migración `20261208194103_PagoHistoricos` (medio —
+    conocida y aceptada):** la migración no puede revertirse mediante `Down()` una vez
+    registrados pagos históricos. Estos pagos tienen `MovimientoCajaId = NULL`; el rollback
+    intenta asignarles `0`, lo que viola la clave foránea y provoca el aborto de la
+    transacción completa. PostgreSQL revierte la transacción sin dejar modificaciones
+    parciales. **No se deben eliminar ni convertir pagos históricos para forzar un
+    rollback.** Cualquier estrategia de reversión requiere una decisión explícita sobre la
+    conservación de esos registros.
+    **No implica que el `Up()` sea incorrecto:** la migración es aditiva, transaccional y no
+    destructiva (sólo `DROP NOT NULL`, `ADD COLUMN Origen DEFAULT 0` y `ADD CONSTRAINT`).
+    **Estado actual (08/12/2026):** M1 `20261208194103_PagoHistoricos` y M2
+    `20261208221713_AnulacionCompras` están **aplicadas y verificadas en la base
+    local `kiosco_db`** (historial EF con 5 filas). M2 es aditiva: agrega
+    **columnas** `Anulada`, `FechaAnulacion` y `MotivoAnulacion` a
+    `IngresosMercaderia`, no tablas nuevas. **No se afirma** que estén aplicadas
+    en Render ni en ninguna otra base.
 
 ---
 
@@ -286,7 +320,7 @@ Configuración por índices, en el dashboard de Render:
 - [ ] `Cors__AllowedOrigins__0` (= URL del frontend) seteada en el servicio API (§6)
 - [ ] Dominio `*.onrender.com` en Authorized domains de Firebase
 - [x] ~~Cambio de CORS autorizado y compilado~~ → **hecho (23/11/2026), 295/295 en verde**
-- [ ] Post-restore: 15 tablas en `kiosco_schema`, solo historial en `public`, conteos = baseline
+- [ ] Post-restore: 18 tablas en `kiosco_schema`, solo historial en `public`, conteos = baseline actualizado (§5.4); si se restaura el dump anterior a M1/M2, aplicar las migraciones pendientes (§4.1)
 - [ ] Smoke E2E en verde contra la URL de Render
 - [ ] Registro en `docs/AGENTS.md`
 

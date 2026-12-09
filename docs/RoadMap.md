@@ -517,6 +517,101 @@ Ejecutar:
 
 ---
 
+## 17.1 Etapas 14.1 a 14.5 — Cuenta corriente de proveedores ✅ CERRADAS (08/12/2026)
+
+> **Formalización (decisión del responsable, 08/12/2026):** estas sub-etapas
+> corresponden al flujo de cuenta corriente de proveedores ya implementado. Se
+> registran en el roadmap sin renumerar las etapas 0–17 existentes. Sus
+> requisitos son RF-080 a RF-084 del SDD. Se ubican dentro del bloque de la
+> Etapa 14 por correspondencia funcional: su cierre es posterior a la
+> autorización de la Etapa 15 (18/11/2026) y **no altera el orden vigente**;
+> la Etapa 15 sigue siendo la etapa actual.
+
+### Objetivo
+
+Completar la gestión financiera con los proveedores: consultar la deuda,
+registrar y aplicar pagos, conciliar la deuda inicial y permitir la anulación
+de compras sin perder información histórica.
+
+### Etapa 14.1 — Filtro de ventas por estado (vigentes/anuladas) ✅ CERRADA (08/12/2026)
+
+#### Actividades
+
+- Filtro por estado en el listado de ventas del frontend (`/ventas`),
+  combinable con los filtros existentes de fecha, usuario, cliente y método
+  de pago (RF-048, RF-050, RF-060).
+- Sin cambios de esquema ni de endpoints.
+
+#### Resultado
+
+Las ventas anuladas pueden consultarse por separado sin alterar su histórico.
+
+### Etapa 14.2 — Resumen de cuentas corrientes de proveedores ✅ CERRADA (08/12/2026)
+
+#### Actividades
+
+- Resumen calculado —nunca almacenado— por proveedor: saldo pendiente, estado
+  de cuenta y fecha de última compra (`ProveedorDto` / `ProveedorResumenCuentaDto`).
+- Consulta detallada `GET /api/Proveedores/{id}/cuenta-corriente`, con permiso
+  `caja.movimientos`: compras, pagos, saldo confirmado, histórico no conciliado
+  y crédito sin aplicar.
+- Vista de cuenta corriente en el frontend `/proveedores`.
+
+### Etapa 14.3 — Aplicación automática FIFO de pagos ✅ CERRADA (08/12/2026)
+
+#### Actividades
+
+- Registro de pagos `POST /api/Proveedores/{id}/pagos`: crea el pago y su egreso
+  de caja en la misma operación atómica; requiere caja abierta.
+- Aplicación manual `POST /api/PagosProveedor/{id}/aplicar` y aplicación
+  automática `POST /api/PagosProveedor/{id}/aplicar-automatica`: reparte el
+  crédito de la compra más antigua a la más reciente (FIFO) y conserva el
+  sobrante como crédito sin aplicar.
+- Las aplicaciones no generan movimientos de caja nuevos ni tocan stock.
+
+### Etapa 14.4 — Pagos históricos y conciliación de deuda inicial ✅ CERRADA (08/12/2026)
+
+#### Actividades
+
+- Tablas `PagoProveedores` y `PagoProveedorAplicaciones` (migración
+  `20261208004940_PagoProveedores`).
+- Migración **`20261208194103_PagoHistoricos` (M1)**: campo `Origen`
+  (0 = Sistema, 1 = Histórico), pagos históricos sin movimiento de caja y
+  conciliación de la deuda inicial mediante `CuentaCorriente:FechaInicioSeguimiento`
+  (fecha real de activación del seguimiento; ausente o inválida ⇒ modo
+  conservador, toda compra se trata como histórica).
+- Decisión del responsable (08/12/2026): la FK
+  `FK_PagoProveedores_MovimientosCaja_MovimientoCajaId` queda en
+  `ON DELETE NO ACTION` para proteger el historial financiero.
+
+### Etapa 14.5 — Anulación de compras de proveedores ✅ CERRADA (08/12/2026)
+
+#### Actividades
+
+- Migración **`20261208221713_AnulacionCompras` (M2)**: **columnas** `Anulada`
+  (boolean NOT NULL DEFAULT false), `FechaAnulacion` (timestamp with time zone)
+  y `MotivoAnulacion` (varchar(200)) en `kiosco_schema."IngresosMercaderia"`;
+  **no crea tablas nuevas**.
+- Endpoint `POST /api/IngresosMercaderia/{id}/anular` con permiso
+  `stock.gestionar`, transacción y bloqueo de fila: conserva la compra, revierte
+  el stock y excluye la compra y sus aplicaciones del cálculo de deuda, los
+  informes y las exportaciones; conserva pagos y aplicaciones en el historial.
+- Operación definitiva y atómica.
+
+### Verificación de las sub-etapas (evidencia real, 08/12/2026)
+
+- M1 `20261208194103_PagoHistoricos` y M2 `20261208221713_AnulacionCompras`
+  **aplicadas y verificadas en `kiosco_db`**: historial de EF con 5 filas,
+  `current_database() = kiosco_db`, `localhost:5432`.
+- `dotnet build --no-restore`: 0 errores, 0 advertencias.
+- `dotnet test --no-restore --filter "FullyQualifiedName!~IntegrationTests"`:
+  **379/379 en verde** (379 pruebas aprobadas en la Etapa 5 y confirmadas en
+  esta verificación).
+- `npm run lint` y `npm run build`: correctos (14/14 páginas).
+- No se ejecutaron pruebas de integración (sandbox preexistente con datos).
+
+---
+
 ## 18. Etapa 15 — Seguridad y optimización
 
 ### Objetivo

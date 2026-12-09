@@ -25,6 +25,8 @@ public class KioscoDbContext : DbContext
     public DbSet<IngresoMercaderia> IngresosMercaderia => Set<IngresoMercaderia>();
     public DbSet<DetalleIngresoMercaderia> DetallesIngresoMercaderia => Set<DetalleIngresoMercaderia>();
     public DbSet<ProductoProveedor> ProductoProveedores => Set<ProductoProveedor>();
+    public DbSet<PagoProveedor> PagoProveedores => Set<PagoProveedor>();
+    public DbSet<PagoProveedorAplicacion> PagoProveedorAplicaciones => Set<PagoProveedorAplicacion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

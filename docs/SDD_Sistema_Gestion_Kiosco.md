@@ -537,6 +537,51 @@ Como mínimo, se deberá prever la posibilidad de exportar:
 
 ---
 
+## 11.1 Cuenta corriente de proveedores y anulación de compras
+
+> Requisitos incorporados el **08/12/2026** por decisión del responsable para
+> formalizar el flujo ya implementado en las sub-etapas 14.1 a 14.5 del
+> `RoadMap.md`. No modifican el significado de los RF-001 a RF-079.
+
+### RF-080 — Filtro de ventas por estado
+
+El sistema deberá permitir filtrar el listado de ventas por estado (vigentes o
+anuladas), combinable con los filtros de fecha, usuario, cliente y método de
+pago (RF-060), sin modificar el histórico de las ventas anuladas.
+
+### RF-081 — Cuenta corriente de proveedores
+
+El sistema deberá permitir consultar, para cada proveedor, un resumen calculado
+—saldo pendiente, estado de cuenta y fecha de última compra— y el detalle de
+compras y pagos con saldo confirmado, histórico no conciliado y crédito sin
+aplicar. Los importes se derivan de los datos, nunca se almacenan.
+
+### RF-082 — Pagos a proveedores y aplicación FIFO
+
+El sistema deberá permitir registrar pagos a proveedores generando en la misma
+operación el egreso de caja correspondiente, y aplicarlos a una o varias compras
+del mismo proveedor. La aplicación automática distribuirá el crédito de la
+compra más antigua a la más reciente (FIFO) y conservará el sobrante como
+crédito sin aplicar. Las aplicaciones no crean movimientos de caja nuevos.
+
+### RF-083 — Pagos históricos y conciliación de deuda inicial
+
+El sistema deberá permitir registrar pagos históricos —sin movimiento de caja—
+para conciliar la deuda inicial de las compras anteriores a la fecha real de
+activación del seguimiento (`CuentaCorriente:FechaInicioSeguimiento`). Si la
+fecha no está configurada o es inválida, todas las compras se tratarán como
+históricas (modo conservador).
+
+### RF-084 — Anulación de compras de mercadería
+
+El sistema deberá permitir anular una compra conservando su registro completo,
+revirtiendo las cantidades incorporadas al stock y excluyendo la compra y sus
+aplicaciones de pago del cálculo de deuda, los informes y las exportaciones.
+Los pagos y sus aplicaciones se conservan en el historial. La operación será
+definitiva y atómica.
+
+---
+
 ## 12. Eliminación lógica e información histórica
 
 ### RF-073 — Baja lógica
@@ -2316,6 +2361,35 @@ Ejecutar:
 - Pruebas de Controllers.
 - Pruebas de integración.
 - Pruebas de regresión.
+
+---
+
+## 33.15.1 Sub-etapas 14.1 a 14.5 — Cuenta corriente de proveedores ✅ CERRADAS (08/12/2026)
+
+### Objetivo
+
+Completar la gestión financiera con proveedores: deuda, pagos, conciliación de
+la deuda inicial y anulación de compras (RF-080 a RF-084).
+
+### Actividades
+
+- **14.1** Filtro de ventas por estado (vigentes/anuladas) en `/ventas`.
+- **14.2** Resumen de cuentas corrientes y consulta
+  `GET /api/Proveedores/{id}/cuenta-corriente` (permiso `caja.movimientos`).
+- **14.3** Registro de pagos con egreso de caja atómico y aplicación manual/FIFO
+  (`POST /api/PagosProveedor/{id}/aplicar` y `/aplicar-automatica`).
+- **14.4** Pagos históricos y conciliación de deuda inicial: migraciones
+  `20261208004940_PagoProveedores` y `20261208194103_PagoHistoricos` (M1).
+- **14.5** Anulación de compras: migración `20261208221713_AnulacionCompras`
+  (M2, **columnas** `Anulada`, `FechaAnulacion` y `MotivoAnulacion` en
+  `IngresosMercaderia`, no tablas nuevas) y
+  `POST /api/IngresosMercaderia/{id}/anular`.
+
+### Resultado
+
+M1 y M2 aplicadas y verificadas en `kiosco_db`; build 0 errores, 379/379 tests
+(no integración) en verde, lint y build de frontend correctos. La Etapa 15
+(Seguridad y optimización) sigue siendo la etapa actual.
 
 ---
 

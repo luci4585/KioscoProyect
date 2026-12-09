@@ -47,10 +47,18 @@ public class VentaService : IVentaService
     public async Task<VentaDto> CreateAsync(VentaCreateDto dto, int usuarioId)
     {
         // RF-045: la asociación de cliente es opcional, pero si se indica debe
-        // corresponder a un cliente registrado.
-        if (dto.ClienteId.HasValue &&
-            !await _clienteRepository.ExistsAsync(dto.ClienteId.Value))
-            throw new EntityNotFoundException(nameof(Cliente), dto.ClienteId.Value);
+        // corresponder a un cliente registrado y activo: la baja lógica conserva
+        // el registro, por lo que ExistsAsync() solo no basta aquí.
+        if (dto.ClienteId.HasValue)
+        {
+            var cliente = await _clienteRepository.GetByIdAsync(dto.ClienteId.Value);
+            if (cliente == null)
+                throw new EntityNotFoundException(nameof(Cliente), dto.ClienteId.Value);
+            if (!cliente.Activo)
+                throw new BusinessRuleException(
+                    $"El cliente con id {dto.ClienteId.Value} está dado de baja " +
+                    "y no puede asociarse a una venta.");
+        }
 
         decimal total = 0;
         var detalles = new List<DetalleVenta>();

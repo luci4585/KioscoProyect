@@ -222,6 +222,36 @@ export default function IngresosPage() {
 
   const fmtFecha = (iso: string) => new Date(iso).toLocaleString("es-AR");
 
+  const anularCompra = async (ing: IngresoMercaderia) => {
+    if (
+      !confirm(
+        `¿Anular la compra #${ing.id} de ${ing.proveedorNombre}?\n\n` +
+          "Se revertirá el stock incorporado y la compra dejará de computar " +
+          "en la cuenta corriente. Esta acción no se puede deshacer."
+      )
+    ) {
+      return;
+    }
+
+    const motivo = prompt("Motivo de la anulación (opcional):");
+    if (motivo === null) return; // cancelado por el usuario
+
+    setError(null);
+    setInfo(null);
+    try {
+      await api.post(`/api/IngresosMercaderia/${ing.id}/anular`, {
+        motivo: motivo.trim() || null,
+      });
+      setInfo(`Compra #${ing.id} anulada. Se revirtió el stock incorporado.`);
+      setDetalle(null);
+      await loadIngresos();
+      setTimeout(() => setInfo(null), 5000);
+    } catch (err) {
+      // El backend informa qué producto no alcanza y con cuántas unidades.
+      setError(err instanceof Error ? err.message : "Error al anular la compra");
+    }
+  };
+
   const handleSearch = () =>
     setFiltrosAplicados({
       proveedor: filtros.proveedor.trim(),
@@ -487,6 +517,15 @@ export default function IngresosPage() {
             {fmtFecha(detalle.fecha)}
             {detalle.observaciones ? ` · ${detalle.observaciones}` : ""}
           </p>
+
+          {detalle.anulada ? (
+            <p className="mb-3 text-sm text-red-700 bg-red-50 border border-red-200 rounded-md p-3">
+              <span className="font-semibold">Compra anulada</span>
+              {detalle.fechaAnulacion ? ` el ${fmtFecha(detalle.fechaAnulacion)}` : ""}.
+              {detalle.motivoAnulacion ? ` Motivo: ${detalle.motivoAnulacion}` : ""}
+              {" "}El stock fue revertido y ya no computa en la cuenta corriente.
+            </p>
+          ) : null}
           <table className="min-w-full divide-y divide-gray-200">
             <thead className="bg-gray-50">
               <tr>
@@ -509,6 +548,17 @@ export default function IngresosPage() {
               ))}
             </tbody>
           </table>
+
+          {!detalle.anulada && (
+            <div className="flex justify-end mt-3">
+              <button
+                onClick={() => anularCompra(detalle)}
+                className="bg-red-600 text-white px-4 py-1.5 rounded-md hover:bg-red-700 transition-colors text-sm"
+              >
+                Anular compra
+              </button>
+            </div>
+          )}
 
           <div className="flex justify-end gap-6 border-t border-gray-200 mt-2 pt-2 px-3">
             <span className="text-sm font-semibold text-gray-700">Total</span>
@@ -614,22 +664,46 @@ export default function IngresosPage() {
                 <th className="px-3 py-3 text-left text-sm font-semibold text-gray-700">Fecha</th>
                 <th className="px-3 py-3 text-left text-sm font-semibold text-gray-700">Proveedor</th>
                 <th className="px-3 py-3 text-left text-sm font-semibold text-gray-700">Observaciones</th>
+                <th className="px-3 py-3 text-center text-sm font-semibold text-gray-700">Estado</th>
                 <th className="px-3 py-3 text-right text-sm font-semibold text-gray-700">Acciones</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
               {ingresosFiltrados.map((ing) => (
-                <tr key={ing.id} className="hover:bg-gray-50">
+                <tr
+                  key={ing.id}
+                  className={ing.anulada ? "bg-gray-50 hover:bg-gray-100" : "hover:bg-gray-50"}
+                >
                   <td className="px-3 py-2 text-sm text-gray-900">{fmtFecha(ing.fecha)}</td>
                   <td className="px-3 py-2 text-sm text-gray-900">{ing.proveedorNombre}</td>
                   <td className="px-3 py-2 text-sm text-gray-600">{ing.observaciones || "—"}</td>
-                  <td className="px-3 py-2 text-sm text-right">
+                  <td className="px-3 py-2 text-center text-sm">
+                    {ing.anulada ? (
+                      <span className="inline-block rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
+                        Anulada
+                      </span>
+                    ) : (
+                      <span className="inline-block rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-700">
+                        Vigente
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2 text-sm text-right whitespace-nowrap">
                     <button
                       onClick={() => verDetalle(ing.id)}
-                      className="text-blue-600 hover:text-blue-800"
+                      className="text-blue-600 hover:text-blue-800 mr-3"
                     >
                       Ver detalle
                     </button>
+                    {!ing.anulada && (
+                      <button
+                        onClick={() => anularCompra(ing)}
+                        className="text-red-600 hover:text-red-800"
+                        title="Anular compra (revierte el stock)"
+                      >
+                        Anular
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}

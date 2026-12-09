@@ -235,8 +235,14 @@ public class InformeService : IInformeService
         {
             case "ventas":
             {
-                var informe = await GetVentasPeriodoAsync(d, h.AddDays(-1), null, null, null);
-                return _excel.ExportVentas(titulo, informe.Ventas);
+                // RF-072: a diferencia de los informes y cálculos (que excluyen
+                // anuladas), el archivo exportado incluye TODAS las ventas del
+                // período para que la columna "Anulada" (Sí/No) sea real. Esto
+                // no modifica ningún otro informe ni cálculo.
+                var ventas = (await _ventaRepository.GetByRangoFechasConDetallesAsync(d, h))
+                    .Where(v => v.Fecha >= d && v.Fecha < h)
+                    .Select(v => v.ToDto());
+                return _excel.ExportVentas(titulo, ventas);
             }
             case "productos":
                 return _excel.ExportProductos(titulo, (await _productoRepository.GetAllAsync()).Select(p => p.ToDto()));
@@ -251,8 +257,12 @@ public class InformeService : IInformeService
                 return _excel.ExportMovimientosCaja(titulo, movimientos);
             }
             case "ingresos-mercaderia":
+                // Las compras anuladas quedan fuera de la exportación
+                // operativa; siguen consultables en /ingresos.
                 return _excel.ExportIngresosMercaderia(
-                    titulo, (await _ingresoRepository.GetByRangoFechasAsync(d, h)).Select(i => i.ToDto()));
+                    titulo, (await _ingresoRepository.GetByRangoFechasAsync(d, h))
+                        .Where(i => !i.Anulada)
+                        .Select(i => i.ToDto()));
             case "informes-diarios":
             {
                 // RF-068: una fila de resumen por día del período (RF-070).

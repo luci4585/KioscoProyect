@@ -34,7 +34,8 @@ public class IngresosMercaderiaControllerTests : IDisposable
                 new ProveedorRepository(_context),
                 new ProductoRepository(_context),
                 new StockRepository(_context)),
-            new IngresoMercaderiaCreateValidator());
+            new IngresoMercaderiaCreateValidator(),
+            new AnularIngresoValidator());
     }
 
     public void Dispose() => _context.Dispose();
@@ -184,6 +185,34 @@ public class IngresosMercaderiaControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task GetIngresos_ConservaYExponeLasComprasAnuladas()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoId = await SeedProductoAsync(stockCantidad: 0, proveedorId: proveedorId);
+        var creado = await _controller.CreateIngreso(new IngresoMercaderiaCreateDto
+        {
+            ProveedorId = proveedorId,
+            Detalles = new List<DetalleIngresoMercaderiaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 2, CostoUnitario = 10m }
+            }
+        });
+        var id = ((IngresoMercaderiaDto)((CreatedAtActionResult)creado.Result!).Value!).Id;
+        await _controller.AnularIngreso(id, new AnularIngresoDto { Motivo = "Error" });
+
+        var result = await _controller.GetIngresos();
+
+        var lista = (IEnumerable<IngresoMercaderiaDto>)
+            result.Result.Should().BeOfType<OkObjectResult>().Subject.Value!;
+        var compra = lista.Should().ContainSingle().Subject;
+        compra.Id.Should().Be(id);
+        compra.Anulada.Should().BeTrue();
+        compra.FechaAnulacion.Should().NotBeNull();
+        compra.MotivoAnulacion.Should().Be("Error");
+        compra.Detalles.Should().ContainSingle("el historial no se borra al anular");
+    }
+
+    [Fact]
     public async Task GetIngreso_Existente_Return200ConDetalles()
     {
         var proveedorId = await SeedProveedorAsync();
@@ -211,5 +240,137 @@ public class IngresosMercaderiaControllerTests : IDisposable
     {
         var result = await _controller.GetIngreso(9999);
         result.Result.Should().BeOfType<NotFoundResult>();
+    }
+
+    // ── Etapa 5: anulación de compras ─────────────────────────────────────
+
+    [Fact]
+    public async Task AnularIngreso_DatosValidos_Return200YRevierteStock()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoId = await SeedProductoAsync(stockCantidad: 0, proveedorId: proveedorId);
+        var creado = await _controller.CreateIngreso(new IngresoMercaderiaCreateDto
+        {
+            ProveedorId = proveedorId,
+            Observaciones = "Compra original",
+            Detalles = new List<DetalleIngresoMercaderiaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 5, CostoUnitario = 10m }
+            }
+        });
+        var id = ((IngresoMercaderiaDto)((CreatedAtActionResult)creado.Result!).Value!).Id;
+        (await _context.Stocks.SingleAsync(s => s.ProductoId == productoId)).Cantidad.Should().Be(5);
+
+        var result = await _controller.AnularIngreso(id, new AnularIngresoDto
+        {
+            Motivo = "Error de carga"
+        });
+
+        var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+        var dto = (IngresoMercaderiaDto)ok.Value!;
+        dto.Anulada.Should().BeTrue();
+        dto.FechaAnulacion.Should().NotBeNull();
+        dto.MotivoAnulacion.Should().Be("Error de carga");
+        dto.Detalles.Should().ContainSingle("el historial de compra se conserva");
+        (await _context.Stocks.SingleAsync(s => s.ProductoId == productoId)).Cantidad.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AnularIngreso_MotivoOpcional_EsValido()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoId = await SeedProductoAsync(stockCantidad: 0, proveedorId: proveedorId);
+        var creado = await _controller.CreateIngreso(new IngresoMercaderiaCreateDto
+        {
+            ProveedorId = proveedorId,
+            Detalles = new List<DetalleIngresoMercaderiaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 2, CostoUnitario = 10m }
+            }
+        });
+        var id = ((IngresoMercaderiaDto)((CreatedAtActionResult)creado.Result!).Value!).Id;
+
+        var result = await _controller.AnularIngreso(id, new AnularIngresoDto());
+
+        var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+        var dto = (IngresoMercaderiaDto)ok.Value!;
+        dto.Anulada.Should().BeTrue();
+        dto.MotivoAnulacion.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnularIngreso_MotivoMayorA200_Return400ValidationProblem()
+    {
+        var result = await _controller.AnularIngreso(1, new AnularIngresoDto
+        {
+            Motivo = new string('x', 201)
+        });
+
+        result.Result.Should().BeOfType<BadRequestObjectResult>();
+        (await _context.IngresosMercaderia.CountAsync()).Should().Be(0,
+            "la validación ocurre antes de tocar compras o stock");
+    }
+
+    [Fact]
+    public async Task AnularIngreso_SinStockSuficiente_BloqueaOperacionCompleta()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoA = await SeedProductoAsync(stockCantidad: 0, proveedorId: proveedorId);
+        var productoB = await SeedProductoAsync(stockCantidad: 0, proveedorId: proveedorId);
+        var creado = await _controller.CreateIngreso(new IngresoMercaderiaCreateDto
+        {
+            ProveedorId = proveedorId,
+            Detalles = new List<DetalleIngresoMercaderiaCreateDto>
+            {
+                new() { ProductoId = productoA, Cantidad = 5, CostoUnitario = 10m },
+                new() { ProductoId = productoB, Cantidad = 5, CostoUnitario = 20m }
+            }
+        });
+        var id = ((IngresoMercaderiaDto)((CreatedAtActionResult)creado.Result!).Value!).Id;
+
+        // Sólo hay 2 de B; la operación debe bloquear todo, no devolver A.
+        var stockB = await _context.Stocks.SingleAsync(s => s.ProductoId == productoB);
+        stockB.Cantidad = 2;
+        await _context.SaveChangesAsync();
+
+        var act = () => _controller.AnularIngreso(id, new AnularIngresoDto());
+        await act.Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*No hay stock suficiente*");
+
+        (await _context.Stocks.SingleAsync(s => s.ProductoId == productoA)).Cantidad.Should().Be(5);
+        (await _context.Stocks.SingleAsync(s => s.ProductoId == productoB)).Cantidad.Should().Be(2);
+        var compra = await _context.IngresosMercaderia.SingleAsync(i => i.Id == id);
+        compra.Anulada.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task AnularIngreso_SegundaAnulacion_LanzaBusinessRule()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoId = await SeedProductoAsync(stockCantidad: 0, proveedorId: proveedorId);
+        var creado = await _controller.CreateIngreso(new IngresoMercaderiaCreateDto
+        {
+            ProveedorId = proveedorId,
+            Detalles = new List<DetalleIngresoMercaderiaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 3, CostoUnitario = 10m }
+            }
+        });
+        var id = ((IngresoMercaderiaDto)((CreatedAtActionResult)creado.Result!).Value!).Id;
+
+        (await _controller.AnularIngreso(id, new AnularIngresoDto())).Result
+            .Should().BeOfType<OkObjectResult>();
+        var act = () => _controller.AnularIngreso(id, new AnularIngresoDto());
+        await act.Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*ya está anulada*");
+        (await _context.Stocks.SingleAsync(s => s.ProductoId == productoId)).Cantidad.Should().Be(0,
+            "la segunda anulación no revierte dos veces");
+    }
+
+    [Fact]
+    public async Task AnularIngreso_Inexistente_LanzaEntityNotFound()
+    {
+        var act = () => _controller.AnularIngreso(9999, new AnularIngresoDto());
+        await act.Should().ThrowAsync<EntityNotFoundException>();
     }
 }

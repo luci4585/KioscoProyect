@@ -10,28 +10,59 @@ namespace Kiosco.Application.Services;
 public class ProveedorService : IProveedorService
 {
     private readonly IProveedorRepository _repository;
+    private readonly IPagoProveedorService _pagoService;
 
-    public ProveedorService(IProveedorRepository repository)
+    public ProveedorService(IProveedorRepository repository, IPagoProveedorService pagoService)
     {
         _repository = repository;
+        _pagoService = pagoService;
     }
 
     public async Task<IEnumerable<ProveedorDto>> GetAllAsync()
     {
         var proveedores = await _repository.GetAllAsync();
-        return proveedores.Select(p => p.ToDto());
+        return await ConCuentaAsync(proveedores.Select(p => p.ToDto()).ToList());
     }
 
     public async Task<ProveedorDto?> GetByIdAsync(int id)
     {
         var proveedor = await _repository.GetByIdAsync(id);
-        return proveedor?.ToDto();
+        if (proveedor == null)
+            return null;
+
+        var dtos = await ConCuentaAsync(new List<ProveedorDto> { proveedor.ToDto() });
+        return dtos[0];
     }
 
     public async Task<IEnumerable<ProveedorDto>> SearchAsync(string? razonSocial, string? cuit)
     {
         var proveedores = await _repository.SearchAsync(razonSocial, cuit);
-        return proveedores.Select(p => p.ToDto());
+        return await ConCuentaAsync(proveedores.Select(p => p.ToDto()).ToList());
+    }
+
+    /// <summary>
+    /// Completa saldo pendiente, estado de cuenta y última compra con la misma
+    /// lógica que la cuenta corriente (una sola consulta agrupada para todos).
+    /// </summary>
+    private async Task<List<ProveedorDto>> ConCuentaAsync(List<ProveedorDto> dtos)
+    {
+        if (dtos.Count == 0)
+            return dtos;
+
+        var resumenes = (await _pagoService.GetResumenSaldosAsync())
+            .ToDictionary(r => r.ProveedorId);
+
+        foreach (var dto in dtos)
+        {
+            if (!resumenes.TryGetValue(dto.Id, out var resumen))
+                continue;
+
+            dto.SaldoPendiente = resumen.SaldoPendiente;
+            dto.EstadoCuenta = resumen.EstadoCuenta;
+            dto.FechaUltimaCompra = resumen.FechaUltimaCompra;
+        }
+
+        return dtos;
     }
 
     public async Task<ProveedorDto> CreateAsync(ProveedorCreateDto dto)

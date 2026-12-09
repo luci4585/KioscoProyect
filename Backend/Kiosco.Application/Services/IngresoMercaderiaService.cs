@@ -102,4 +102,29 @@ public class IngresoMercaderiaService : IIngresoMercaderiaService
         var completo = await _repository.GetWithDetailsAsync(created.Id) ?? created;
         return completo.ToDto();
     }
+
+    public async Task<IngresoMercaderiaDto> AnularAsync(int id, string? motivo)
+    {
+        var ingreso = await _repository.GetWithDetailsAsync(id)
+            ?? throw new EntityNotFoundException(nameof(IngresoMercaderia), id);
+
+        if (ingreso.Anulada)
+            throw new BusinessRuleException("La compra ya está anulada.");
+
+        if (ingreso.Detalles == null || ingreso.Detalles.Count == 0)
+            throw new BusinessRuleException("La compra no tiene detalles para revertir.");
+
+        // Una compra puede repetir el mismo producto en varias líneas: se
+        // revierte el total por producto (la misma regla con la que se
+        // incorporó al stock en CreateAsync).
+        var cantidades = ingreso.Detalles
+            .GroupBy(d => d.ProductoId)
+            .ToDictionary(g => g.Key, g => g.Sum(d => d.Cantidad));
+
+        // Transacción + bloqueo + chequeo de stock: todo o nada.
+        await _repository.AnularConReversionAsync(id, motivo, cantidades);
+
+        var completo = await _repository.GetWithDetailsAsync(id) ?? ingreso;
+        return completo.ToDto();
+    }
 }

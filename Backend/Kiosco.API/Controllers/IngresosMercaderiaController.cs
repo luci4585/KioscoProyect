@@ -14,13 +14,16 @@ public class IngresosMercaderiaController : ControllerBase
 {
     private readonly IIngresoMercaderiaService _ingresoService;
     private readonly IValidator<IngresoMercaderiaCreateDto> _createValidator;
+    private readonly IValidator<AnularIngresoDto> _anularValidator;
 
     public IngresosMercaderiaController(
         IIngresoMercaderiaService ingresoService,
-        IValidator<IngresoMercaderiaCreateDto> createValidator)
+        IValidator<IngresoMercaderiaCreateDto> createValidator,
+        IValidator<AnularIngresoDto> anularValidator)
     {
         _ingresoService = ingresoService;
         _createValidator = createValidator;
+        _anularValidator = anularValidator;
     }
 
     // Consulta: accesible a cualquier usuario interno autenticado.
@@ -62,6 +65,25 @@ public class IngresosMercaderiaController : ControllerBase
 
         var ingreso = await _ingresoService.CreateAsync(dto);
         return CreatedAtAction(nameof(GetIngreso), new { id = ingreso.Id }, ingreso);
+    }
+
+    /// <summary>
+    /// Anula una compra (Etapa 5): conserva el registro completo, revierte
+    /// las cantidades incorporadas al stock y hace que sus aplicaciones de
+    /// pago dejen de computar en la cuenta corriente. No crea ni modifica
+    /// movimientos de caja. Operación definitiva y atómica.
+    /// </summary>
+    [HttpPost("{id:int}/anular")]
+    [RequirePermission("stock.gestionar")]
+    public async Task<ActionResult<IngresoMercaderiaDto>> AnularIngreso(
+        int id, AnularIngresoDto dto)
+    {
+        var validation = await _anularValidator.ValidateAsync(dto);
+        if (!validation.IsValid)
+            return ValidationProblem(new ValidationProblemDetails(ToErrorDictionary(validation)));
+
+        var ingreso = await _ingresoService.AnularAsync(id, dto.Motivo);
+        return Ok(ingreso);
     }
 
     private static Dictionary<string, string[]> ToErrorDictionary(FluentValidation.Results.ValidationResult validation)

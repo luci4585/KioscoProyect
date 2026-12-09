@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FluentAssertions;
+using Kiosco.Application.Configuration;
 using Kiosco.Application.DTOs;
 using Kiosco.Application.Services;
 using Kiosco.Domain.Entities;
@@ -16,15 +17,34 @@ namespace Kiosco.Tests.IntegrationTests;
 /// Pruebas de integración completas — Etapa 13 (RoadMap §16; SDD §27.3).
 ///
 /// Valora los 4 escenarios completos contra una BASE DE DATOS POSTGRESQL DE
-/// TESTING real (kiosco_db_test), distinta de kiosco_db de producción. La
-/// base se recrea (drop + create) en cada test y se aplica la migración
-/// existente, por lo que el esquema y las semillas son idénticos a los de
-/// producción. Requiere PostgreSQL local en marcha.
+/// TESTING exclusiva (<see cref="TestDatabase"/>). La sandbox se recrea
+/// (drop + create) en cada test y se aplican todas las migraciones, por lo
+/// que el esquema y las semillas son idénticos a los de producción.
+///
+/// PROTECCIÓN DE AISLAMIENTO: este fixture jamás toca `kiosco_db`,
+/// `kiosco_db_test`, `vitalia` ni ninguna base remota. Antes de cualquier
+/// operación destructiva se verifica que la conexión efectiva apunte a
+/// localhost:5432 y que el nombre de la base sea exactamente la sandbox
+/// autorizada; si la sandbox ya existe con datos de pruebas de una corrida
+/// anterior, la ejecución se detiene y pide autorización en lugar de
+/// eliminarlos.
+///
+/// Requiere PostgreSQL local en marcha.
 /// </summary>
 public class EscenariosIntegracionTests : IDisposable
 {
-    private const string TestDatabase = "kiosco_db_test";
+    /// <summary>Sandbox exclusiva de pruebas: única base que este fixture puede dropear.</summary>
+    private const string TestDatabase = "kiosco_integration_sandbox";
+
     private const string AdminFirebaseUid = "ADMIN_FIREBASE_UID_CAMBIAR";
+
+    /// <summary>Sólo servidores locales admitidos (nunca remotos ni producción).</summary>
+    private static readonly string[] HostsPermitidos = { "localhost", "127.0.0.1", "::1" };
+
+    private const int PuertoPermitido = 5432;
+
+    private static readonly object SandboxLock = new();
+    private static bool _sandboxCreadaEnEstaCorrida;
 
     private static readonly string BaseConnectionString = ReadDefaultConnection();
 
@@ -43,6 +63,17 @@ public class EscenariosIntegracionTests : IDisposable
 
     public void Dispose() => _context.Dispose();
 
+    /// <summary>
+    /// Cadena EFECTIVA de la sandbox: misma fuente que la API (host, puerto y
+    /// credenciales) pero con el nombre de base autorizado.
+    /// </summary>
+    private static NpgsqlConnectionStringBuilder SandboxBuilder() =>
+        new(BaseConnectionString)
+        {
+            Database = TestDatabase,
+            Pooling = false
+        };
+
     private static string TestConnectionString
     {
         get
@@ -50,13 +81,71 @@ public class EscenariosIntegracionTests : IDisposable
             // Pooling desactivado: el pool es estático por connection string y
             // la base se recrea (drop) en cada test; con pool apagado cada
             // test usa conexiones frescas y no hay sockets muertos entre tests.
-            var builder = new NpgsqlConnectionStringBuilder(BaseConnectionString)
-            {
-                Database = TestDatabase,
-                Pooling = false
-            };
-            return builder.ConnectionString;
+            return SandboxBuilder().ConnectionString;
         }
+    }
+
+    /// <summary>Cadena administradora: la misma pero contra la base `postgres`.</summary>
+    private static string AdminConnectionString() =>
+        new NpgsqlConnectionStringBuilder(BaseConnectionString) { Database = "postgres" }.ConnectionString;
+
+    /// <summary>
+    /// Guarda previa sobre la cadena efectiva: host local, puerto autorizado
+    /// y (opcional) nombre exacto de la sandbox. Se ejecuta ANTES de
+    /// cualquier operación destructiva.
+    /// </summary>
+    private static void VerificarAislamiento(NpgsqlConnectionStringBuilder builder, bool exigirSandbox)
+    {
+        var host = (builder.Host ?? string.Empty).Trim().ToLowerInvariant();
+        if (!HostsPermitidos.Contains(host))
+            throw new InvalidOperationException(
+                $"Aislamiento: el host '{builder.Host}' no está permitido. Sólo se admite localhost.");
+
+        if (builder.Port != PuertoPermitido)
+            throw new InvalidOperationException(
+                $"Aislamiento: el puerto {builder.Port} no está permitido. Sólo se admite {PuertoPermitido}.");
+
+        if (exigirSandbox &&
+            !string.Equals(builder.Database, TestDatabase, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException(
+                $"Aislamiento: la base '{builder.Database}' no es la sandbox autorizada '{TestDatabase}'.");
+    }
+
+    /// <summary>
+    /// Verificación sobre la conexión REAL (no sobre el string): el servidor
+    /// efectivo debe ser local y atender en el puerto autorizado.
+    /// </summary>
+    private static void VerificarServidorEfectivo(NpgsqlConnection conn)
+    {
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText =
+            "SELECT coalesce(inet_server_addr()::text, ''), coalesce(inet_server_port(), 0)";
+        using var reader = cmd.ExecuteReader();
+        reader.Read();
+        var addr = reader.GetString(0);
+        var port = reader.GetInt32(1);
+        reader.Close();
+
+        // inet::text puede traer la máscara (p. ej. "::1/128"): se compara
+        // únicamente la parte de la dirección.
+        var host = addr.Split('/')[0];
+        var esLocal = host is "127.0.0.1" or "::1" or "::ffff:127.0.0.1" or "localhost";
+        if (!esLocal || port != PuertoPermitido)
+            throw new InvalidOperationException(
+                $"Aislamiento: el servidor efectivo {addr}:{port} no corresponde a localhost:{PuertoPermitido}.");
+    }
+
+    /// <summary>¿Existe ya la sandbox? (sólo consulta de catálogo).</summary>
+    private static bool ExisteSandbox()
+    {
+        using var conn = new NpgsqlConnection(AdminConnectionString());
+        conn.Open();
+        VerificarServidorEfectivo(conn);
+
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = @n)";
+        cmd.Parameters.AddWithValue("n", TestDatabase);
+        return (bool)cmd.ExecuteScalar()!;
     }
 
     private static string ReadDefaultConnection()
@@ -117,29 +206,55 @@ public class EscenariosIntegracionTests : IDisposable
 
     private static void RecrearBaseDeDatos()
     {
-        var adminConnectionString = new NpgsqlConnectionStringBuilder(BaseConnectionString)
-        {
-            Database = "postgres"
-        }.ConnectionString;
+        // 1) Guarda previa en dos niveles: host y puerto sobre la cadena de
+        //    configuración (apunta a kiosco_db y sólo sirve como fuente de
+        //    credenciales: NUNCA se dropea esa base) y, sobre la cadena
+        //    EFECTIVA de la sandbox, además el nombre exacto de la base.
+        VerificarAislamiento(
+            new NpgsqlConnectionStringBuilder(BaseConnectionString), exigirSandbox: false);
+        VerificarAislamiento(SandboxBuilder(), exigirSandbox: true);
 
-        using var conn = new NpgsqlConnection(adminConnectionString);
-        conn.Open();
-
-        using (var terminate = new NpgsqlCommand(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity " +
-            $"WHERE datname = '{TestDatabase}' AND pid <> pg_backend_pid();", conn))
+        lock (SandboxLock)
         {
-            terminate.ExecuteNonQuery();
-        }
+            // 2) Una sandbox preexistente se conserva íntegra, incluso si
+            //    parece vacía o sólo contiene semillas. Sólo puede recrearse
+            //    si este mismo proceso la creó durante esta ejecución.
+            if (ExisteSandbox() && !_sandboxCreadaEnEstaCorrida)
+                throw new InvalidOperationException(
+                    $"La sandbox '{TestDatabase}' ya existía antes de esta ejecución. " +
+                    "Por seguridad no se elimina automáticamente; solicite autorización explícita.");
 
-        using (var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS {TestDatabase};", conn))
-        {
-            drop.ExecuteNonQuery();
-        }
+            var adminConnectionString = AdminConnectionString();
+            VerificarAislamiento(
+                new NpgsqlConnectionStringBuilder(adminConnectionString), exigirSandbox: false);
 
-        using (var create = new NpgsqlCommand($"CREATE DATABASE {TestDatabase};", conn))
-        {
-            create.ExecuteNonQuery();
+            using var conn = new NpgsqlConnection(adminConnectionString);
+            conn.Open();
+
+            // 3) Verificación sobre la conexión real, ANTES de dropear.
+            VerificarServidorEfectivo(conn);
+
+            using (var terminate = new NpgsqlCommand(
+                "SELECT pg_terminate_backend(pid) FROM pg_stat_activity " +
+                "WHERE datname = @db AND pid <> pg_backend_pid();", conn))
+            {
+                terminate.Parameters.AddWithValue("db", TestDatabase);
+                terminate.ExecuteNonQuery();
+            }
+
+            using (var drop = new NpgsqlCommand(
+                "DROP DATABASE IF EXISTS " + TestDatabase + ";", conn))
+            {
+                drop.ExecuteNonQuery();
+            }
+
+            using (var create = new NpgsqlCommand(
+                "CREATE DATABASE " + TestDatabase + ";", conn))
+            {
+                create.ExecuteNonQuery();
+            }
+
+            _sandboxCreadaEnEstaCorrida = true;
         }
     }
 
@@ -233,7 +348,14 @@ public class EscenariosIntegracionTests : IDisposable
         var productoId = await SeedProductoAsync(codigo: "ESC2-001");
 
         // Crear proveedor
-        var proveedorService = new ProveedorService(new ProveedorRepository(_context));
+        var proveedorService = new ProveedorService(
+            new ProveedorRepository(_context),
+            new PagoProveedorService(
+                new PagoProveedorRepository(_context),
+                new ProveedorRepository(_context),
+                new IngresoMercaderiaRepository(_context),
+                new CajaRepository(_context),
+                new CuentaCorrienteOptions()));
         var proveedor = await proveedorService.CreateAsync(new ProveedorCreateDto
         {
             RazonSocial = "Proveedor Escenario 2",

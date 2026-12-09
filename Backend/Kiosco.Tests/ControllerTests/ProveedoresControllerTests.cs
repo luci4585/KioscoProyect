@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Kiosco.API.Controllers;
+using Kiosco.Application.Configuration;
 using Kiosco.Application.DTOs;
 using Kiosco.Application.Services;
 using Kiosco.Application.Validators;
@@ -28,7 +29,14 @@ public class ProveedoresControllerTests : IDisposable
 
         _context = new KioscoDbContext(options);
         _controller = new ProveedoresController(
-            new ProveedorService(new ProveedorRepository(_context)),
+            new ProveedorService(
+                new ProveedorRepository(_context),
+                new PagoProveedorService(
+                    new PagoProveedorRepository(_context),
+                    new ProveedorRepository(_context),
+                    new IngresoMercaderiaRepository(_context),
+                    new CajaRepository(_context),
+                    new CuentaCorrienteOptions())),
             new ProveedorCreateValidator(),
             new ProveedorUpdateValidator());
     }
