@@ -15,15 +15,18 @@ public class IngresosMercaderiaController : ControllerBase
     private readonly IIngresoMercaderiaService _ingresoService;
     private readonly IValidator<IngresoMercaderiaCreateDto> _createValidator;
     private readonly IValidator<AnularIngresoDto> _anularValidator;
+    private readonly IUsuarioService _usuarioService;
 
     public IngresosMercaderiaController(
         IIngresoMercaderiaService ingresoService,
         IValidator<IngresoMercaderiaCreateDto> createValidator,
-        IValidator<AnularIngresoDto> anularValidator)
+        IValidator<AnularIngresoDto> anularValidator,
+        IUsuarioService usuarioService)
     {
         _ingresoService = ingresoService;
         _createValidator = createValidator;
         _anularValidator = anularValidator;
+        _usuarioService = usuarioService;
     }
 
     // Consulta: accesible a cualquier usuario interno autenticado.
@@ -46,17 +49,19 @@ public class IngresosMercaderiaController : ControllerBase
         return Ok(ingreso);
     }
 
-    // Escritura: requiere "stock.gestionar" (RF-007, RNF-034). El ingreso de
-    // mercadería es un movimiento de stock (RF-038) operado por Administrador y
-    // Operador Administrativo (semillas de RolPermisoConfiguration): el permiso
-    // sembrado existente evita crear permisos nuevos que exigirían una migración.
+    // Alta: usa "productos.consultar" (RF-007, RNF-034), permiso que ya poseen
+    // Administrador, Operador Administrativo y Empleado. Así el Empleado puede
+    // registrar compras sin recibir "stock.gestionar" (que sigue protegiendo
+    // los movimientos manuales de stock). Sin permisos nuevos ni migraciones.
+    // Anulación: restringida a Administrador por verificación de rol en backend.
 
     /// <summary>
     /// Crea un ingreso asociado a su proveedor (RF-036, RF-037), registra
     /// cantidades y costos (RF-039) e incrementa el stock automáticamente (RF-038).
+    /// Empleado, Operador y Administrador pueden registrar compras.
     /// </summary>
     [HttpPost]
-    [RequirePermission("stock.gestionar")]
+    [RequirePermission("productos.consultar")]
     public async Task<ActionResult<IngresoMercaderiaDto>> CreateIngreso(IngresoMercaderiaCreateDto dto)
     {
         var validation = await _createValidator.ValidateAsync(dto);
@@ -72,12 +77,17 @@ public class IngresosMercaderiaController : ControllerBase
     /// las cantidades incorporadas al stock y hace que sus aplicaciones de
     /// pago dejen de computar en la cuenta corriente. No crea ni modifica
     /// movimientos de caja. Operación definitiva y atómica.
+    /// Sólo Administrador: la anulación revierte stock y deuda, por lo que no
+    /// comparte el permiso de alta (que sí tienen Empleado y Operador).
     /// </summary>
     [HttpPost("{id:int}/anular")]
-    [RequirePermission("stock.gestionar")]
+    [Authorize]
     public async Task<ActionResult<IngresoMercaderiaDto>> AnularIngreso(
         int id, AnularIngresoDto dto)
     {
+        if (!await AdministradorGuard.EsAdministradorAsync(_usuarioService, User))
+            return Forbid();
+
         var validation = await _anularValidator.ValidateAsync(dto);
         if (!validation.IsValid)
             return ValidationProblem(new ValidationProblemDetails(ToErrorDictionary(validation)));

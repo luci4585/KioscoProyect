@@ -11,14 +11,13 @@
           "sdd_rubro",
           "sdd_stock",
           "sdd_venta",
-          "sdd_cliente",
           "sdd_proveedor",
           "sdd_caja",
           "sdd_ingreso_mercaderia"
         ],
         "relation": "participate_in",
         "confidence": "EXTRACTED",
-        "confidence_score": 1.0,
+        "confidence_score": 1,
         "source_file": "SDD_Sistema_Gestion_Kiosco.md"
       },
       {
@@ -36,7 +35,7 @@
         ],
         "relation": "form",
         "confidence": "EXTRACTED",
-        "confidence_score": 1.0,
+        "confidence_score": 1,
         "source_file": "SDD_Sistema_Gestion_Kiosco.md"
       },
       {
@@ -50,7 +49,7 @@
         ],
         "relation": "form",
         "confidence": "EXTRACTED",
-        "confidence_score": 1.0,
+        "confidence_score": 1,
         "source_file": "SDD_Sistema_Gestion_Kiosco.md"
       }
     ]
@@ -58,7 +57,7 @@
   "nodes": [
     {
       "id": "sdd_baja_logica",
-      "label": "Baja L\u00f3gica",
+      "label": "Baja Lógica",
       "author": null,
       "captured_at": null,
       "community": 0,
@@ -85,20 +84,6 @@
       "source_url": null
     },
     {
-      "id": "sdd_cliente",
-      "label": "Cliente",
-      "author": null,
-      "captured_at": null,
-      "community": 0,
-      "community_name": "Business Domain Entities",
-      "contributor": null,
-      "file_type": "concept",
-      "norm_label": "cliente",
-      "source_file": "SDD_Sistema_Gestion_Kiosco.md",
-      "source_location": null,
-      "source_url": null
-    },
-    {
       "id": "sdd_ganancia_diaria",
       "label": "Ganancia Diaria",
       "author": null,
@@ -114,7 +99,7 @@
     },
     {
       "id": "sdd_ingreso_mercaderia",
-      "label": "Ingreso de Mercader\u00eda",
+      "label": "Ingreso de Mercadería",
       "author": null,
       "captured_at": null,
       "community": 0,
@@ -296,7 +281,7 @@
     },
     {
       "id": "sdd_nucleo_dominio",
-      "label": "N\u00facleo de Dominio",
+      "label": "Núcleo de Dominio",
       "author": null,
       "captured_at": null,
       "community": 1,
@@ -310,7 +295,7 @@
     },
     {
       "id": "sdd_pruebas_integracion",
-      "label": "Pruebas de Integraci\u00f3n",
+      "label": "Pruebas de Integración",
       "author": null,
       "captured_at": null,
       "community": 1,
@@ -366,7 +351,7 @@
     },
     {
       "id": "sdd_capa_aplicacion",
-      "label": "Capa de Aplicaci\u00f3n (Casos de Uso)",
+      "label": "Capa de Aplicación (Casos de Uso)",
       "author": null,
       "captured_at": null,
       "community": 2,
@@ -380,7 +365,7 @@
     },
     {
       "id": "sdd_dependency_injection",
-      "label": "Inyecci\u00f3n de Dependencias",
+      "label": "Inyección de Dependencias",
       "author": null,
       "captured_at": null,
       "community": 2,
@@ -492,7 +477,7 @@
     },
     {
       "id": "sdd_autorizacion_interna",
-      "label": "Autorizaci\u00f3n Interna",
+      "label": "Autorización Interna",
       "author": null,
       "captured_at": null,
       "community": 3,
@@ -500,22 +485,22 @@
       "contributor": null,
       "file_type": "rationale",
       "norm_label": "autorizacion interna",
-      "rationale": "Firebase Auth solo provee identidad (IDP). La autorizaci\u00f3n real se delega a PostgreSQL + ASP.NET Core para mantener control granular de roles y permisos dentro del sistema.",
+      "rationale": "Firebase Auth solo provee identidad (IDP). La autorización real se delega a PostgreSQL + ASP.NET Core para mantener control granular de roles y permisos dentro del sistema.",
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
       "source_url": null
     },
     {
       "id": "sdd_identidad_firebase_uid",
-      "label": "Flujo Firebase UID \u2192 Usuario Interno",
+      "label": "Flujo Firebase UID → Usuario Interno",
       "author": null,
       "captured_at": null,
       "community": 3,
       "community_name": "Authentication & User Management",
       "contributor": null,
       "file_type": "rationale",
-      "norm_label": "flujo firebase uid \u2192 usuario interno",
-      "rationale": "El flujo conceptual de autorizaci\u00f3n mapea Firebase UID a un usuario interno en PostgreSQL, el cual se asocia a roles y permisos para determinar el nivel de acceso.",
+      "norm_label": "flujo firebase uid → usuario interno",
+      "rationale": "El flujo conceptual de autorización mapea Firebase UID a un usuario interno en PostgreSQL, el cual se asocia a roles y permisos para determinar el nivel de acceso.",
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
       "source_url": null
@@ -536,7 +521,7 @@
     },
     {
       "id": "sdd_pruebas_regresion",
-      "label": "Pruebas de Regresi\u00f3n",
+      "label": "Pruebas de Regresión",
       "author": null,
       "captured_at": null,
       "community": 4,
@@ -572,14 +557,14 @@
       "contributor": null,
       "file_type": "rationale",
       "norm_label": "ciclo incremental de desarrollo",
-      "rationale": "El desarrollo se realiza de manera incremental: cada funcionalidad pasa por requerimiento, dise\u00f1o, implementaci\u00f3n, pruebas, correcci\u00f3n, integraci\u00f3n, regresi\u00f3n y documentaci\u00f3n antes de avanzar. Esto garantiza que el sistema evolucione progresivamente y cada cambio quede validado.",
+      "rationale": "El desarrollo se realiza de manera incremental: cada funcionalidad pasa por requerimiento, diseño, implementación, pruebas, corrección, integración, regresión y documentación antes de avanzar. Esto garantiza que el sistema evolucione progresivamente y cada cambio quede validado.",
       "source_file": "RoadMap.md",
       "source_location": null,
       "source_url": null
     },
     {
       "id": "base_tecnica",
-      "label": "Base T\u00e9cnica - Sistema de Gesti\u00f3n de Kiosco",
+      "label": "Base Técnica - Sistema de Gestión de Kiosco",
       "author": null,
       "captured_at": null,
       "community": 5,
@@ -593,7 +578,7 @@
     },
     {
       "id": "roadmap",
-      "label": "Roadmap de Implementaci\u00f3n - Sistema de Gesti\u00f3n de Kiosco",
+      "label": "Roadmap de Implementación - Sistema de Gestión de Kiosco",
       "author": null,
       "captured_at": null,
       "community": 5,
@@ -607,7 +592,7 @@
     },
     {
       "id": "sdd_sistema_gestion_kiosco",
-      "label": "SDD - Sistema de Gesti\u00f3n de Kiosco",
+      "label": "SDD - Sistema de Gestión de Kiosco",
       "author": null,
       "captured_at": null,
       "community": 5,
@@ -696,540 +681,520 @@
       "target": "base_tecnica_csharp_net8",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "Base_tecnica.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "base_tecnica_entity_framework",
       "target": "base_tecnica_postgresql",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "Base_tecnica.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "base_tecnica_nextjs",
       "target": "base_tecnica_react",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "Base_tecnica.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "base_tecnica_nextjs",
       "target": "base_tecnica_typescript",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "Base_tecnica.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "roadmap_ciclo_incremental",
       "target": "sdd_pruebas_regresion",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "RoadMap.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "roadmap_ciclo_incremental",
       "target": "sdd_pruebas_unitarias",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "RoadMap.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_arquitectura_hexagonal",
       "target": "sdd_capa_aplicacion",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_arquitectura_hexagonal",
       "target": "sdd_capa_infraestructura",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_arquitectura_hexagonal",
       "target": "sdd_nucleo_dominio",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_arquitectura_hexagonal",
       "target": "sdd_pruebas_integracion",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_arquitectura_hexagonal",
       "target": "sdd_puertos_y_adaptadores",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_autorizacion_interna",
       "target": "sdd_permiso",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_autorizacion_interna",
       "target": "sdd_rol",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_autorizacion_interna",
       "target": "sdd_usuario",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
-    },
-    {
-      "source": "sdd_baja_logica",
-      "target": "sdd_cliente",
-      "relation": "conceptually_related_to",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "SDD_Sistema_Gestion_Kiosco.md",
-      "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_baja_logica",
       "target": "sdd_producto",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_baja_logica",
       "target": "sdd_proveedor",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_baja_logica",
       "target": "sdd_rubro",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_capa_aplicacion",
       "target": "sdd_nucleo_dominio",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_capa_infraestructura",
       "target": "base_tecnica_entity_framework",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_capa_infraestructura",
       "target": "base_tecnica_firebase_auth",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_capa_infraestructura",
       "target": "base_tecnica_firebase_storage",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_capa_infraestructura",
       "target": "base_tecnica_postgresql",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_capa_infraestructura",
       "target": "base_tecnica_serilog",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_dependency_injection",
       "target": "base_tecnica_aspnet_core",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_ganancia_diaria",
       "target": "sdd_producto",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_ganancia_diaria",
       "target": "sdd_venta",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_identidad_firebase_uid",
       "target": "base_tecnica_firebase_auth",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_identidad_firebase_uid",
       "target": "sdd_autorizacion_interna",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_identidad_firebase_uid",
       "target": "sdd_usuario",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_ingreso_mercaderia",
       "target": "sdd_stock",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_monto_final_caja",
       "target": "sdd_venta",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_pruebas_controllers",
       "target": "sdd_rest_api",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_pruebas_integracion",
       "target": "base_tecnica_postgresql",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_pruebas_integracion",
       "target": "sdd_capa_infraestructura",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_pruebas_regresion",
       "target": "sdd_pruebas_controllers",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_pruebas_regresion",
       "target": "sdd_pruebas_integracion",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_pruebas_regresion",
       "target": "sdd_pruebas_unitarias",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_pruebas_unitarias",
       "target": "sdd_nucleo_dominio",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_puertos_y_adaptadores",
       "target": "sdd_capa_infraestructura",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_rest_api",
       "target": "sdd_dto_pattern",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_venta",
       "target": "sdd_caja",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_venta",
       "target": "sdd_stock",
       "relation": "conceptually_related_to",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_sistema_gestion_kiosco",
       "target": "base_tecnica",
       "relation": "references",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_sistema_gestion_kiosco",
       "target": "roadmap",
       "relation": "references",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_ingreso_mercaderia",
       "target": "sdd_producto",
       "relation": "shares_data_with",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_ingreso_mercaderia",
       "target": "sdd_proveedor",
       "relation": "shares_data_with",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_producto",
       "target": "sdd_rubro",
       "relation": "shares_data_with",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_producto",
       "target": "sdd_stock",
       "relation": "shares_data_with",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_rol",
       "target": "sdd_permiso",
       "relation": "shares_data_with",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_usuario",
       "target": "sdd_rol",
       "relation": "shares_data_with",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
-    },
-    {
-      "source": "sdd_venta",
-      "target": "sdd_cliente",
-      "relation": "shares_data_with",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "SDD_Sistema_Gestion_Kiosco.md",
-      "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_venta",
       "target": "sdd_producto",
       "relation": "shares_data_with",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_venta",
       "target": "sdd_usuario",
       "relation": "shares_data_with",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_caja",
@@ -1239,7 +1204,7 @@
       "confidence_score": 0.65,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_stock",
@@ -1249,7 +1214,7 @@
       "confidence_score": 0.65,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_venta",
@@ -1259,7 +1224,7 @@
       "confidence_score": 0.65,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_caja",
@@ -1269,7 +1234,7 @@
       "confidence_score": 0.85,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_capa_aplicacion",
@@ -1279,7 +1244,7 @@
       "confidence_score": 0.85,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_capa_aplicacion",
@@ -1289,7 +1254,7 @@
       "confidence_score": 0.85,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_capa_aplicacion",
@@ -1299,7 +1264,7 @@
       "confidence_score": 0.85,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_capa_aplicacion",
@@ -1309,7 +1274,7 @@
       "confidence_score": 0.85,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_nucleo_dominio",
@@ -1319,7 +1284,7 @@
       "confidence_score": 0.85,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     },
     {
       "source": "sdd_nucleo_dominio",
@@ -1329,7 +1294,7 @@
       "confidence_score": 0.85,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md",
       "source_location": null,
-      "weight": 1.0
+      "weight": 1
     }
   ],
   "hyperedges": [
@@ -1341,14 +1306,13 @@
         "sdd_rubro",
         "sdd_stock",
         "sdd_venta",
-        "sdd_cliente",
         "sdd_proveedor",
         "sdd_caja",
         "sdd_ingreso_mercaderia"
       ],
       "relation": "participate_in",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md"
     },
     {
@@ -1366,7 +1330,7 @@
       ],
       "relation": "form",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md"
     },
     {
@@ -1380,7 +1344,7 @@
       ],
       "relation": "form",
       "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
+      "confidence_score": 1,
       "source_file": "SDD_Sistema_Gestion_Kiosco.md"
     }
   ]

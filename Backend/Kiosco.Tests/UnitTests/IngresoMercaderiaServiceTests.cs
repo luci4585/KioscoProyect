@@ -86,6 +86,52 @@ public class IngresoMercaderiaServiceTests : IDisposable
         return producto.Id;
     }
 
+    [Fact]
+    public async Task CreateAsync_ProveedorInactivo_LanzaBusinessRuleYSinCompra()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoId = await SeedProductoAsync(proveedorId: proveedorId);
+        var proveedor = await _context.Proveedores.FindAsync(proveedorId);
+        proveedor!.Activo = false;
+        await _context.SaveChangesAsync();
+
+        var act = () => _service.CreateAsync(new IngresoMercaderiaCreateDto
+        {
+            ProveedorId = proveedorId,
+            Detalles = new List<DetalleIngresoMercaderiaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 2, CostoUnitario = 10m }
+            }
+        });
+
+        await act.Should().ThrowAsync<BusinessRuleException>().WithMessage("*dado de baja*");
+        (await _context.IngresosMercaderia.CountAsync()).Should().Be(0);
+        (await _context.Stocks.SingleAsync(s => s.ProductoId == productoId)).Cantidad.Should().Be(10);
+    }
+
+    [Fact]
+    public async Task CreateAsync_ProductoInactivo_LanzaBusinessRuleYSinCompra()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoId = await SeedProductoAsync(proveedorId: proveedorId);
+        var producto = await _context.Productos.FindAsync(productoId);
+        producto!.Activo = false;
+        await _context.SaveChangesAsync();
+
+        var act = () => _service.CreateAsync(new IngresoMercaderiaCreateDto
+        {
+            ProveedorId = proveedorId,
+            Detalles = new List<DetalleIngresoMercaderiaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 2, CostoUnitario = 10m }
+            }
+        });
+
+        await act.Should().ThrowAsync<BusinessRuleException>().WithMessage("*dado de baja*");
+        (await _context.IngresosMercaderia.CountAsync()).Should().Be(0);
+        (await _context.Stocks.SingleAsync(s => s.ProductoId == productoId)).Cantidad.Should().Be(10);
+    }
+
     // ── RF-036 / RF-037 / RF-039: registro, proveedor y costos ──────────────
 
     [Fact]

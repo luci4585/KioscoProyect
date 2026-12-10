@@ -20,4 +20,12 @@ public class PagoProveedorAplicacion
 
     /// <summary>Fecha en que se aplicó (no es la fecha del pago).</summary>
     public DateTime Fecha { get; set; }
+
+    /// <summary>
+    /// Clave de idempotencia de la petición de aplicación (generada por el
+    /// cliente). Un reintento con la misma clave no crea una segunda fila;
+    /// aplicaciones parciales legítimas usan claves distintas, por lo que no
+    /// se bloquean por repetir monto.
+    /// </summary>
+    public string? IdempotenciaClave { get; set; }
 }

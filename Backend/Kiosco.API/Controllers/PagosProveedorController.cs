@@ -18,14 +18,20 @@ namespace Kiosco.API.Controllers;
 public class PagosProveedorController : ControllerBase
 {
     private readonly IPagoProveedorService _pagoService;
+    private readonly IUsuarioService _usuarioService;
     private readonly IValidator<AplicarPagoCreateDto> _aplicarValidator;
+    private readonly IValidator<RevertirPagoCreateDto> _revertirValidator;
 
     public PagosProveedorController(
         IPagoProveedorService pagoService,
-        IValidator<AplicarPagoCreateDto> aplicarValidator)
+        IUsuarioService usuarioService,
+        IValidator<AplicarPagoCreateDto> aplicarValidator,
+        IValidator<RevertirPagoCreateDto> revertirValidator)
     {
         _pagoService = pagoService;
+        _usuarioService = usuarioService;
         _aplicarValidator = aplicarValidator;
+        _revertirValidator = revertirValidator;
     }
 
     /// <summary>
@@ -53,6 +59,38 @@ public class PagosProveedorController : ControllerBase
     public async Task<ActionResult<CuentaCorrienteDto>> AplicarAutomatica(int id)
     {
         return Ok(await _pagoService.AplicarAutomaticaAsync(id));
+    }
+
+    /// <summary>
+    /// Reversión controlada de un pago (sólo Administrador): conserva el pago
+    /// original y sus aplicaciones como historial, deja de computarlos en la
+    /// cuenta corriente y compensa el egreso de caja con un ingreso
+    /// identificado. No se puede revertir dos veces; operación atómica.
+    /// </summary>
+    [HttpPost("{id:int}/revertir")]
+    public async Task<ActionResult<PagoProveedorDto>> Revertir(
+        int id, RevertirPagoCreateDto dto)
+    {
+        if (!await AdministradorGuard.EsAdministradorAsync(_usuarioService, User))
+            return Forbid();
+
+        var validation = await _revertirValidator.ValidateAsync(dto);
+        if (!validation.IsValid)
+            return ValidationProblem(new ValidationProblemDetails(ToErrorDictionary(validation)));
+
+        var usuario = await ResolveUsuarioAsync();
+        if (usuario == null)
+            return Unauthorized();
+
+        return Ok(await _pagoService.RevertirAsync(id, dto.Motivo, usuario.Id));
+    }
+
+    private async Task<UsuarioDto?> ResolveUsuarioAsync()
+    {
+        var firebaseUid = User.FindFirst("firebase_uid")?.Value;
+        return string.IsNullOrEmpty(firebaseUid)
+            ? null
+            : await _usuarioService.GetByFirebaseUidAsync(firebaseUid);
     }
 
     private static Dictionary<string, string[]> ToErrorDictionary(

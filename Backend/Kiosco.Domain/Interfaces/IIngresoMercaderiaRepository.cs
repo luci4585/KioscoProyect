@@ -20,4 +20,11 @@ public interface IIngresoMercaderiaRepository : IGenericRepository<IngresoMercad
     /// </summary>
     Task AnularConReversionAsync(
         int ingresoId, string? motivo, IReadOnlyDictionary<int, int> cantidadesARevertir);
+
+    /// <summary>
+    /// Alta atómica: compra + detalles + incrementos de stock en una sola
+    /// transacción. La deuda del proveedor es derivada, no se persiste.
+    /// </summary>
+    Task<IngresoMercaderia> CrearConStockAsync(
+        IngresoMercaderia ingreso, IReadOnlyDictionary<int, int> incrementos);
 }

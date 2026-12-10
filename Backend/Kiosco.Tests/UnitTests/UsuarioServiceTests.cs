@@ -173,4 +173,143 @@ public class UsuarioServiceTests : IDisposable
         todos.Should().ContainSingle(u => u.Id == activo.Id);
         todos.Should().NotContain(u => u.Id == baja.Id);
     }
+
+    // ── Listado con inactivos + reactivación (pantalla de usuarios) ─────────
+
+    [Fact]
+    public async Task GetAllAsync_IncluirInactivos_IncluyeLosDadosDeBaja()
+    {
+        var activo = SeedUsuario(email: "activo2@test.local", nombreUsuario: "a2");
+        var baja = SeedUsuario(email: "baja2@test.local", nombreUsuario: "b2");
+        await _service.DeleteAsync(baja.Id);
+
+        var todos = (await _service.GetAllAsync(incluirInactivos: true)).ToList();
+
+        todos.Should().Contain(u => u.Id == activo.Id && u.Activo);
+        todos.Should().Contain(u => u.Id == baja.Id && !u.Activo,
+            "el listado administrativo debe mostrar también los dados de baja");
+    }
+
+    [Fact]
+    public async Task ActivarAsync_ReactivaConservandoRegistroDatosYRol()
+    {
+        var usuario = SeedUsuario(email: "reactivar@test.local", nombreUsuario: "r1");
+        var rolOriginalId = usuario.RolId;
+        await _service.DeleteAsync(usuario.Id);
+
+        var resultado = await _service.ActivarAsync(usuario.Id);
+
+        resultado.Activo.Should().BeTrue();
+        resultado.Id.Should().Be(usuario.Id, "es el mismo registro");
+        resultado.Email.Should().Be("reactivar@test.local");
+        resultado.RolId.Should().Be(rolOriginalId, "el rol se conserva");
+        (await _context.Usuarios.CountAsync(u => u.Email == "reactivar@test.local"))
+            .Should().Be(1, "no se crea un registro nuevo");
+    }
+
+    [Fact]
+    public async Task ActivarAsync_UsuarioYaActivo_NoCambiaNada()
+    {
+        var usuario = SeedUsuario(email: "ya-activo@test.local", nombreUsuario: "ya1");
+
+        var resultado = await _service.ActivarAsync(usuario.Id);
+
+        resultado.Activo.Should().BeTrue();
+        (await _context.Usuarios.CountAsync(u => u.Email == "ya-activo@test.local"))
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ActivarAsync_UsuarioInexistente_LanzaEntityNotFound()
+    {
+        var act = () => _service.ActivarAsync(9999);
+        await act.Should().ThrowAsync<EntityNotFoundException>();
+    }
+
+    // ── Permisos y roles para /api/auth/me y la pantalla de usuarios ───────
+
+    private async Task<Usuario> SeedUsuarioConPermisosAsync(
+        bool usuarioActivo, params string[] codigos)
+    {
+        var rol = new Rol { Nombre = $"Rol {Guid.NewGuid():N}"[..14], Descripcion = "t" };
+        _context.Roles.Add(rol);
+        await _context.SaveChangesAsync();
+
+        foreach (var codigo in codigos)
+        {
+            var permiso = new Permiso { Codigo = codigo, Nombre = codigo, Descripcion = "t" };
+            _context.Permisos.Add(permiso);
+            await _context.SaveChangesAsync();
+            _context.RolPermisos.Add(new RolPermiso { RolId = rol.Id, PermisoId = permiso.Id });
+        }
+
+        var usuario = new Usuario
+        {
+            Nombre = "Permisos",
+            Apellido = "Test",
+            NombreUsuario = $"p{Guid.NewGuid():N}"[..12],
+            Email = $"p-{Guid.NewGuid():N}@test.local",
+            FirebaseUid = $"perm-{Guid.NewGuid():N}",
+            RolId = rol.Id,
+            Activo = usuarioActivo
+        };
+        _context.Usuarios.Add(usuario);
+        await _context.SaveChangesAsync();
+        return usuario;
+    }
+
+    [Fact]
+    public async Task GetPermisosByFirebaseUidAsync_UsuarioActivo_DevuelveLosCodigosDelRol()
+    {
+        var usuario = await SeedUsuarioConPermisosAsync(true, "caja.abrir", "ventas.crear");
+
+        var permisos = await _service.GetPermisosByFirebaseUidAsync(usuario.FirebaseUid);
+
+        permisos.Should().BeEquivalentTo(new[] { "caja.abrir", "ventas.crear" });
+    }
+
+    [Fact]
+    public async Task GetPermisosByFirebaseUidAsync_UsuarioDeshabilitado_DevuelveVacio()
+    {
+        var usuario = await SeedUsuarioConPermisosAsync(false, "caja.abrir");
+
+        var permisos = await _service.GetPermisosByFirebaseUidAsync(usuario.FirebaseUid);
+
+        permisos.Should().BeEmpty("sin usuario activo no hay permisos (fail-closed)");
+    }
+
+    [Fact]
+    public async Task GetPermisosByFirebaseUidAsync_UidDesconocido_DevuelveVacio()
+    {
+        var permisos = await _service.GetPermisosByFirebaseUidAsync("uid-que-no-existe");
+
+        permisos.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task GetPermisosByFirebaseUidAsync_PermisoInactivo_NoSeIncluye()
+    {
+        var usuario = await SeedUsuarioConPermisosAsync(true, "caja.abrir");
+        var permiso = await _context.Permisos.SingleAsync(p => p.Codigo == "caja.abrir");
+        permiso.Activo = false;
+        await _context.SaveChangesAsync();
+
+        var permisos = await _service.GetPermisosByFirebaseUidAsync(usuario.FirebaseUid);
+
+        permisos.Should().BeEmpty("un permiso inactivo no autoriza");
+    }
+
+    [Fact]
+    public async Task GetRolesAsync_DevuelveLosRolesActivos()
+    {
+        _context.Roles.AddRange(
+            new Rol { Nombre = "Administrador", Descripcion = "a" },
+            new Rol { Nombre = "Empleado", Descripcion = "e" });
+        await _context.SaveChangesAsync();
+
+        var roles = (await _service.GetRolesAsync()).ToList();
+
+        roles.Should().HaveCount(2);
+        roles.Select(r => r.Nombre).Should().BeEquivalentTo(new[] { "Administrador", "Empleado" });
+    }
 }

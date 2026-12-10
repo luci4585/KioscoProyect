@@ -19,10 +19,10 @@ public class ProductoCreateValidator : AbstractValidator<ProductoCreateDto>
             .GreaterThan(0).WithMessage("El rubro es requerido");
 
         RuleFor(x => x.PrecioVenta)
-            .GreaterThanOrEqualTo(0).WithMessage("El precio de venta no puede ser negativo");
+            .GreaterThan(0).WithMessage("El precio de venta debe ser mayor a cero");
 
         RuleFor(x => x.Costo)
-            .GreaterThanOrEqualTo(0).WithMessage("El costo no puede ser negativo");
+            .GreaterThan(0).WithMessage("El costo debe ser mayor a cero");
 
         RuleFor(x => x.StockMinimo)
             .GreaterThanOrEqualTo(0).WithMessage("El stock mínimo no puede ser negativo");
@@ -57,10 +57,10 @@ public class ProductoUpdateValidator : AbstractValidator<ProductoUpdateDto>
             .GreaterThan(0).WithMessage("El rubro es requerido");
 
         RuleFor(x => x.PrecioVenta)
-            .GreaterThanOrEqualTo(0).WithMessage("El precio de venta no puede ser negativo");
+            .GreaterThan(0).WithMessage("El precio de venta debe ser mayor a cero");
 
         RuleFor(x => x.Costo)
-            .GreaterThanOrEqualTo(0).WithMessage("El costo no puede ser negativo");
+            .GreaterThan(0).WithMessage("El costo debe ser mayor a cero");
 
         RuleFor(x => x.StockMinimo)
             .GreaterThanOrEqualTo(0).WithMessage("El stock mínimo no puede ser negativo");

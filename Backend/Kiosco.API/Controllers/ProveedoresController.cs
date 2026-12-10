@@ -15,15 +15,18 @@ public class ProveedoresController : ControllerBase
     private readonly IProveedorService _proveedorService;
     private readonly IValidator<ProveedorCreateDto> _createValidator;
     private readonly IValidator<ProveedorUpdateDto> _updateValidator;
+    private readonly IUsuarioService _usuarioService;
 
     public ProveedoresController(
         IProveedorService proveedorService,
         IValidator<ProveedorCreateDto> createValidator,
-        IValidator<ProveedorUpdateDto> updateValidator)
+        IValidator<ProveedorUpdateDto> updateValidator,
+        IUsuarioService usuarioService)
     {
         _proveedorService = proveedorService;
         _createValidator = createValidator;
         _updateValidator = updateValidator;
+        _usuarioService = usuarioService;
     }
 
     // Consulta: accesible a cualquier usuario interno autenticado (RF-033).
@@ -34,13 +37,14 @@ public class ProveedoresController : ControllerBase
         return Ok(await _proveedorService.GetAllAsync());
     }
 
-    /// <summary>Búsqueda con filtros (RoadMap §9): razón social y CUIT. Sin filtros = todos.</summary>
+    /// <summary>Búsqueda con filtros (RoadMap §9): razón social, CUIT y estado. Sin filtros = activos.</summary>
     [HttpGet("buscar")]
     public async Task<ActionResult<IEnumerable<ProveedorDto>>> Search(
         [FromQuery] string? razonSocial,
-        [FromQuery] string? cuit)
+        [FromQuery] string? cuit,
+        [FromQuery] bool? activo)
     {
-        return Ok(await _proveedorService.SearchAsync(razonSocial, cuit));
+        return Ok(await _proveedorService.SearchAsync(razonSocial, cuit, activo));
     }
 
     [HttpGet("{id:int}")]
@@ -87,6 +91,21 @@ public class ProveedoresController : ControllerBase
     {
         await _proveedorService.DeleteAsync(id);
         return NoContent();
+    }
+
+    /// <summary>
+    /// Reactiva un proveedor dado de baja conservando el mismo registro
+    /// (id, datos, relaciones, deudas e historial). Sólo Administrador.
+    /// Las deudas históricas siguen siendo pagables sin reactivarlo.
+    /// </summary>
+    [HttpPut("{id:int}/reactivar")]
+    [Authorize]
+    public async Task<ActionResult<ProveedorDto>> ReactivarProveedor(int id)
+    {
+        if (!await AdministradorGuard.EsAdministradorAsync(_usuarioService, User))
+            return Forbid();
+
+        return Ok(await _proveedorService.ReactivarAsync(id));
     }
 
     private static Dictionary<string, string[]> ToErrorDictionary(FluentValidation.Results.ValidationResult validation)

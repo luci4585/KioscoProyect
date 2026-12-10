@@ -89,6 +89,19 @@ public class VentasController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>
+    /// Reactiva una venta anulada, sólo para los roles autorizados a gestionar
+    /// anulaciones (ventas.anular). Cambia únicamente el estado: no genera
+    /// movimientos de caja ni toca stock, importes ni detalles.
+    /// </summary>
+    [HttpPut("{id:int}/reactivar")]
+    [RequirePermission("ventas.anular")]
+    public async Task<IActionResult> ReactivarVenta(int id)
+    {
+        await _ventaService.ReactivarAsync(id);
+        return NoContent();
+    }
+
     private static Dictionary<string, string[]> ToErrorDictionary(FluentValidation.Results.ValidationResult validation)
     {
         return validation.Errors

@@ -1,8 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, API_BASE_URL } from "@/services/api";
+import { useAuth } from "@/lib/AuthProvider";
 import { getIdToken } from "@/lib/auth";
+import { fmtFecha, fmtFechaSolo, fechaIsoAr } from "@/lib/fechas";
 import {
   Caja,
   InformeGanancia,
@@ -14,9 +16,19 @@ import {
 } from "@/types";
 
 const fmtMoney = (n: number) => `$${n.toLocaleString("es-AR", { minimumFractionDigits: 2 })}`;
-const fmtFecha = (iso: string) => new Date(iso).toLocaleString("es-AR");
 
-const hoy = () => new Date().toISOString().slice(0, 10);
+// El backend compone el nombre de apertura como "{Nombre} {Apellido}"; si el
+// registro del usuario trae el mismo valor en ambos campos, se muestra una
+// sola vez (sólo presentación; no toca datos ni el resto de la sección).
+const nombreApertura = (nombre: string): string => {
+  const partes = nombre.split(" ");
+  return partes.length === 2 && partes[0] === partes[1] ? partes[0] : nombre;
+};
+
+// Fecha "hoy" como día de negocio ARGENTINO (no UTC ni hora del equipo):
+// debe coincidir con el rango que calcula el backend en America/Argentina/
+// Buenos_Aires (cerca de medianoche, toISOString() daba el día siguiente).
+const hoy = () => fechaIsoAr(new Date().toISOString());
 
 const METODOS_PAGO = ["Efectivo", "Débito", "Crédito", "Transferencia"];
 
@@ -32,6 +44,8 @@ const EXPORTACIONES = [
 ];
 
 export default function InformesPage() {
+  const { user, tienePermiso } = useAuth();
+  const esEmpleado = user?.rolNombre === "Empleado";
   // RF-064 / RF-071: resumen del día seleccionado
   const [fecha, setFecha] = useState(hoy());
   const [resumen, setResumen] = useState<ResumenDiario | null>(null);
@@ -48,10 +62,8 @@ export default function InformesPage() {
 
   // RF-060: filtros de ventas del período
   const [filtroMetodo, setFiltroMetodo] = useState("");
-  const [filtroCliente, setFiltroCliente] = useState("");
   const [filtroUsuario, setFiltroUsuario] = useState("");
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
-  const [clientes, setClientes] = useState<{ id: number; nombre: string; apellido: string }[]>([]);
 
   const [loading, setLoading] = useState(true);
   const [exportando, setExportando] = useState<string | null>(null);
@@ -71,14 +83,13 @@ export default function InformesPage() {
   }, []);
 
   const loadPeriodo = useCallback(
-    async (d: string, h: string, metodo: string, cliente: string, usuario: string, topN: string) => {
+    async (d: string, h: string, metodo: string, usuario: string, topN: string): Promise<boolean> => {
       setError(null);
       try {
         const qs = `desde=${d}&hasta=${h}`;
         const ventasQs =
           `${qs}` +
           (metodo ? `&metodoPago=${encodeURIComponent(metodo)}` : "") +
-          (cliente ? `&clienteId=${cliente}` : "") +
           (usuario ? `&usuarioId=${usuario}` : "");
         const [ventas, gan, topVendidos, cajas] = await Promise.all([
           api.get<InformeVentas>(`/api/Informes/ventas?${ventasQs}`),
@@ -92,8 +103,10 @@ export default function InformesPage() {
         setGanancia(gan);
         setMasVendidos(topVendidos);
         setCajasPeriodo(cajas);
+        return true;
       } catch (err) {
         setError(err instanceof Error ? err.message : "Error al cargar los informes");
+        return false;
       }
     },
     []
@@ -112,38 +125,60 @@ export default function InformesPage() {
     api
       .get<InformeVentas>(`/api/Informes/ventas?desde=${hoy()}&hasta=${hoy()}`)
       .then(setInformeVentas)
-      .catch(() => undefined);
+      .catch(() =>
+        setError("No se pudo cargar el informe de ventas del día. Los datos mostrados pueden estar incompletos.")
+      );
     api
       .get<InformeGanancia>(`/api/Informes/ganancia?desde=${hoy()}&hasta=${hoy()}`)
       .then(setGanancia)
-      .catch(() => undefined);
+      .catch(() =>
+        setError("No se pudo cargar la ganancia del día. Los datos mostrados pueden estar incompletos.")
+      );
     api
       .get<ProductoVendido[]>(`/api/Informes/mas-vendidos?desde=${hoy()}&hasta=${hoy()}&top=10`)
       .then(setMasVendidos)
-      .catch(() => undefined);
+      .catch(() =>
+        setError("No se pudo cargar el ranking de productos. Los datos mostrados pueden estar incompletos.")
+      );
     api
       .get<Caja[]>(`/api/Informes/caja?desde=${hoy()}&hasta=${hoy()}`)
       .then(setCajasPeriodo)
-      .catch(() => undefined);
-    api
-      .get<{ id: number; nombre: string; apellido: string }[]>("/api/Clientes")
-      .then(setClientes)
-      .catch(() => undefined);
+      .catch(() =>
+        setError("No se pudo cargar la caja del día. Los datos mostrados pueden estar incompletos.")
+      );
+  }, []);
+
+  // El listado de usuarios exige usuarios.gestionar: sin ese permiso no se
+  // pide (evita el 403 en consola) y el filtro queda en "No disponible".
+  useEffect(() => {
+    if (!tienePermiso("usuarios.gestionar")) return;
     api
       .get<Usuario[]>("/api/usuarios")
       .then(setUsuarios)
-      .catch(() => undefined); // requiere usuarios.gestionar: si no, el filtro queda vacío
-  }, []);
+      .catch(() => undefined);
+  }, [tienePermiso]);
 
   const buscarFecha = async () => {
     setLoading(true);
     await loadResumen(fecha);
   };
 
+  // Informe generado: referencia al bloque de resultados + desplazamiento
+  // suave con el mismo patrón que Productos/Stock (requestAnimationFrame +
+  // scrollIntoView), sólo después de generar correctamente.
+  const informesRef = useRef<HTMLDivElement>(null);
+
+  const desplazarAlInforme = () => {
+    requestAnimationFrame(() => {
+      informesRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+
   const buscarPeriodo = async () => {
     setLoading(true);
-    await loadPeriodo(desde, hasta, filtroMetodo, filtroCliente, filtroUsuario, top);
+    const generado = await loadPeriodo(desde, hasta, filtroMetodo, filtroUsuario, top);
     setLoading(false);
+    if (generado) desplazarAlInforme();
   };
 
   const mostrarInfo = (msg: string) => {
@@ -195,7 +230,7 @@ export default function InformesPage() {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h1 className="text-2xl font-bold text-gray-800">Informes y dashboard</h1>
+        <h1 className="text-2xl font-bold text-black">Informes y dashboard</h1>
       </div>
 
       {error && (
@@ -215,7 +250,7 @@ export default function InformesPage() {
         <div className="flex flex-wrap items-end gap-3 mb-4">
           <div>
             <label htmlFor="inf-fecha" className="block text-sm font-medium text-gray-700 mb-1">
-              Fecha del resumen (RF-064 / RF-070)
+              Fecha del resumen
             </label>
             <input
               id="inf-fecha"
@@ -242,11 +277,11 @@ export default function InformesPage() {
                 <p className="text-lg font-semibold text-blue-800">{fmtMoney(resumen.totalVentas)}</p>
               </div>
               <div className="bg-green-50 rounded-md p-3">
-                <p className="text-xs text-gray-600">Ganancia (RF-065)</p>
+                <p className="text-xs text-gray-600">Ganancia</p>
                 <p className="text-lg font-semibold text-green-700">{fmtMoney(resumen.ganancia)}</p>
               </div>
               <div className="bg-gray-50 rounded-md p-3">
-                <p className="text-xs text-gray-600">Dinero disponible en caja (RF-067)</p>
+                <p className="text-xs text-gray-600">Dinero disponible en caja</p>
                 <p className="text-lg font-semibold text-gray-900">{fmtMoney(resumen.montoFinalCaja)}</p>
               </div>
               <div className="bg-gray-50 rounded-md p-3">
@@ -284,22 +319,24 @@ export default function InformesPage() {
                 </p>
               </div>
               <div className="border border-gray-200 rounded-md p-2">
-                <p className="text-xs text-gray-500">Apertura (RF-068)</p>
-                <p className="font-semibold text-gray-900">{resumen.usuarioApertura || "—"}</p>
+                <p className="text-xs text-gray-500">Apertura</p>
+                <p className="font-semibold text-gray-900">
+                  {resumen.usuarioApertura ? nombreApertura(resumen.usuarioApertura) : "—"}
+                </p>
               </div>
               <div className="border border-gray-200 rounded-md p-2">
-                <p className="text-xs text-gray-500">Cierre (RF-068)</p>
+                <p className="text-xs text-gray-500">Cierre</p>
                 <p className="font-semibold text-gray-900">{resumen.usuarioCierre || "—"}</p>
               </div>
               <div className="border border-gray-200 rounded-md p-2">
                 <p className="text-xs text-gray-500">Fecha de la jornada</p>
-                <p className="font-semibold text-gray-900">{new Date(resumen.fecha).toLocaleDateString("es-AR")}</p>
+                <p className="font-semibold text-gray-900">{fmtFechaSolo(resumen.fecha)}</p>
               </div>
             </div>
 
             {resumen.ventasPorMetodoPago.length > 0 && (
               <div className="mt-3">
-                <p className="text-sm font-medium text-gray-700 mb-1">Ventas por método de pago (RF-068)</p>
+                <p className="text-sm font-medium text-gray-700 mb-1">Ventas por método de pago</p>
                 <div className="flex flex-wrap gap-2">
                   {resumen.ventasPorMetodoPago.map((m) => (
                     <span
@@ -318,7 +355,7 @@ export default function InformesPage() {
 
       {/* ── Informes por período (RF-059, RF-060, RF-063, RF-066) ──────── */}
       <div className="mb-4 bg-white border border-gray-200 rounded-lg p-4">
-        <h2 className="text-lg font-semibold text-gray-800 mb-3">Informes por período (RF-070)</h2>
+        <h2 className="text-lg font-semibold text-gray-800 mb-3">Informes por período</h2>
 
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3 mb-3">
           <div>
@@ -342,7 +379,7 @@ export default function InformesPage() {
             />
           </div>
           <div>
-            <label htmlFor="inf-metodo" className="block text-xs text-gray-600 mb-1">Método de pago (RF-060)</label>
+            <label htmlFor="inf-metodo" className="block text-xs text-gray-600 mb-1">Método de pago</label>
             <select
               id="inf-metodo"
               value={filtroMetodo}
@@ -355,35 +392,25 @@ export default function InformesPage() {
               ))}
             </select>
           </div>
-          <div>
-            <label htmlFor="inf-cliente" className="block text-xs text-gray-600 mb-1">Cliente (RF-060)</label>
-            <select
-              id="inf-cliente"
-              value={filtroCliente}
-              onChange={(e) => setFiltroCliente(e.target.value)}
-              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">Todos</option>
-              {clientes.map((c) => (
-                <option key={c.id} value={c.id}>{c.nombre} {c.apellido}</option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label htmlFor="inf-usuario" className="block text-xs text-gray-600 mb-1">Usuario (RF-060)</label>
-            <select
-              id="inf-usuario"
-              value={filtroUsuario}
-              onChange={(e) => setFiltroUsuario(e.target.value)}
-              disabled={usuarios.length === 0}
-              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
-            >
-              <option value="">{usuarios.length === 0 ? "No disponible" : "Todos"}</option>
-              {usuarios.map((u) => (
-                <option key={u.id} value={u.id}>{u.nombre} {u.apellido}</option>
-              ))}
-            </select>
-          </div>
+          {/* Filtro por usuario: oculto para el rol Empleado (no puede
+              buscar informes por usuario); visible para los demás roles. */}
+          {!esEmpleado && (
+            <div>
+              <label htmlFor="inf-usuario" className="block text-xs text-gray-600 mb-1">Usuario</label>
+              <select
+                id="inf-usuario"
+                value={filtroUsuario}
+                onChange={(e) => setFiltroUsuario(e.target.value)}
+                disabled={usuarios.length === 0}
+                className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-50"
+              >
+                <option value="">{usuarios.length === 0 ? "No disponible" : "Todos"}</option>
+                {usuarios.map((u) => (
+                  <option key={u.id} value={u.id}>{u.nombre} {u.apellido}</option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2 mb-4">
@@ -409,15 +436,15 @@ export default function InformesPage() {
             onClick={stockBajoSection}
             className="bg-red-50 text-red-700 border border-red-200 px-3 py-1.5 rounded-md hover:bg-red-100 transition-colors text-sm"
           >
-            Stock bajo (RF-061)
+            Stock bajo
           </button>
         </div>
 
         {/* Totales del período: RF-059 + ganancia RF-066 */}
         {informeVentas && (
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 text-sm">
+          <div ref={informesRef} className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4 text-sm">
             <div className="bg-gray-50 rounded-md p-2">
-              <p className="text-xs text-gray-500">Ventas (RF-059)</p>
+              <p className="text-xs text-gray-500">Ventas</p>
               <p className="font-semibold text-gray-900">{informeVentas.cantidad}</p>
             </div>
             <div className="bg-gray-50 rounded-md p-2">
@@ -429,7 +456,7 @@ export default function InformesPage() {
               <p className="font-semibold text-gray-900">{fmtMoney(informeVentas.costoVendido)}</p>
             </div>
             <div className="bg-green-50 rounded-md p-2">
-              <p className="text-xs text-gray-600">Ganancia (RF-066)</p>
+              <p className="text-xs text-gray-600">Ganancia</p>
               <p className="font-semibold text-green-700">
                 {fmtMoney(ganancia?.ganancia ?? informeVentas.ganancia)}
               </p>
@@ -440,7 +467,7 @@ export default function InformesPage() {
         {/* RF-063: productos más vendidos */}
         {masVendidos.length > 0 && (
           <div className="mb-4">
-            <h3 className="text-sm font-semibold text-gray-700 mb-2">Productos más vendidos (RF-063)</h3>
+            <h3 className="text-sm font-semibold text-gray-700 mb-2">Productos más vendidos</h3>
             <table className="min-w-full divide-y divide-gray-200 text-sm">
               <thead className="bg-gray-50">
                 <tr>
@@ -469,14 +496,13 @@ export default function InformesPage() {
         {/* RF-059/060: detalle de ventas del período */}
         {informeVentas && informeVentas.ventas.length > 0 && (
           <div className="mb-4">
-            <h3 className="text-sm font-semibold text-gray-700 mb-2">Ventas del período (RF-059)</h3>
+            <h3 className="text-sm font-semibold text-gray-700 mb-2">Ventas del período</h3>
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200 text-sm">
                 <thead className="bg-gray-50">
                   <tr>
                     <th className="px-3 py-2 text-left font-semibold text-gray-700">#</th>
                     <th className="px-3 py-2 text-left font-semibold text-gray-700">Fecha</th>
-                    <th className="px-3 py-2 text-left font-semibold text-gray-700">Cliente</th>
                     <th className="px-3 py-2 text-left font-semibold text-gray-700">Vendedor</th>
                     <th className="px-3 py-2 text-left font-semibold text-gray-700">Pago</th>
                     <th className="px-3 py-2 text-right font-semibold text-gray-700">Total</th>
@@ -487,7 +513,6 @@ export default function InformesPage() {
                     <tr key={v.id} className="hover:bg-gray-50">
                       <td className="px-3 py-2 font-mono text-gray-600">{v.id}</td>
                       <td className="px-3 py-2 text-gray-900">{fmtFecha(v.fecha)}</td>
-                      <td className="px-3 py-2 text-gray-600">{v.clienteNombre || "—"}</td>
                       <td className="px-3 py-2 text-gray-600">{v.usuarioNombre}</td>
                       <td className="px-3 py-2 text-gray-600">{v.metodoPago}</td>
                       <td className="px-3 py-2 text-right text-gray-900">{fmtMoney(v.total)}</td>
@@ -502,7 +527,7 @@ export default function InformesPage() {
         {/* RF-062 + RF-069: caja del período con sus cierres */}
         {cajasPeriodo.length > 0 && (
           <div className="mb-4">
-            <h3 className="text-sm font-semibold text-gray-700 mb-2">Caja del período (RF-062) e historial de cierres (RF-069)</h3>
+            <h3 className="text-sm font-semibold text-gray-700 mb-2">Caja del período e historial de cierres</h3>
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-gray-200 text-sm">
                 <thead className="bg-gray-50">
@@ -549,7 +574,7 @@ export default function InformesPage() {
         {/* RF-061: stock bajo */}
         {stockBajo != null && (
           <div className="mb-4">
-            <h3 className="text-sm font-semibold text-gray-700 mb-2">Stock bajo (RF-061)</h3>
+            <h3 className="text-sm font-semibold text-gray-700 mb-2">Stock bajo</h3>
             {stockBajo.length === 0 ? (
               <p className="text-sm text-green-700">Sin productos con stock bajo. ✓</p>
             ) : (
@@ -566,8 +591,9 @@ export default function InformesPage() {
       </div>
 
       {/* ── RF-072: exportación a Excel ─────────────────────────────────── */}
+      {tienePermiso("informes.exportar") && (
       <div className="bg-white border border-gray-200 rounded-lg p-4">
-        <h2 className="text-lg font-semibold text-gray-800 mb-1">Exportación a Excel (RF-072)</h2>
+        <h2 className="text-lg font-semibold text-gray-800 mb-1">Exportación a Excel</h2>
         <p className="text-xs text-gray-500 mb-3">
           Generado en el backend con ClosedXML (RNF-057/RNF-058) para el período seleccionado.
         </p>
@@ -584,6 +610,7 @@ export default function InformesPage() {
           ))}
         </div>
       </div>
+      )}
     </div>
   );
 }

@@ -14,9 +14,11 @@ public class StockRepository : GenericRepository<Stock>, IStockRepository
 
     public override async Task<IEnumerable<Stock>> GetAllAsync()
     {
+        // Sólo productos comerciales activos: los productos de prueba dados
+        // de baja no deben ofrecerse para nuevas operaciones de stock.
         return await _context.Stocks
             .Include(s => s.Producto)
-            .Where(s => s.Activo)
+            .Where(s => s.Activo && s.Producto != null && s.Producto.Activo)
             .ToListAsync();
     }
 
@@ -90,9 +92,52 @@ public class StockRepository : GenericRepository<Stock>, IStockRepository
 
     public async Task<IEnumerable<Stock>> GetAlertasAsync()
     {
+        // Sólo productos ACTIVOS: una baja no debe aparecer en alertas
+        // (coherente con /api/Stock, que ya excluye productos dados de baja).
         return await _context.Stocks
             .Include(s => s.Producto)
-            .Where(s => s.Activo && s.Cantidad <= s.Producto.StockMinimo)
+            .Where(s => s.Activo && s.Producto.Activo && s.Cantidad <= s.Producto.StockMinimo)
             .ToListAsync();
+    }
+
+    public async Task<IEnumerable<MovimientoStock>> GetMovimientosByProductoAsync(int productoId)
+    {
+        return await _context.MovimientosStock
+            .Include(m => m.Usuario)
+            .Where(m => m.ProductoId == productoId)
+            .OrderByDescending(m => m.Fecha)
+            .ThenByDescending(m => m.Id)
+            .ToListAsync();
+    }
+
+    public async Task ActualizarConMovimientoAsync(Stock stock, MovimientoStock movimiento)
+    {
+        var relacional = _context.Database.IsRelational();
+        await using var transaccion =
+            relacional ? await _context.Database.BeginTransactionAsync() : null;
+
+        // UpdateAsync conserva la guarda de delta (stock nunca negativo) y
+        // puede lanzar si no hay disponibilidad: en ese caso no se escribe
+        // tampoco la fila del historial.
+        await UpdateAsync(stock);
+
+        movimiento.FechaCreacion = DateTime.UtcNow;
+        await _context.MovimientosStock.AddAsync(movimiento);
+        await _context.SaveChangesAsync();
+
+        if (transaccion != null)
+            await transaccion.CommitAsync();
+    }
+
+    public async Task CrearConMovimientoAsync(Stock stock, MovimientoStock movimiento)
+    {
+        // Un solo SaveChanges: o existe la fila de stock con su historial o
+        // no existe ninguno de los dos.
+        stock.FechaCreacion = DateTime.UtcNow;
+        movimiento.FechaCreacion = DateTime.UtcNow;
+
+        await _context.Stocks.AddAsync(stock);
+        await _context.MovimientosStock.AddAsync(movimiento);
+        await _context.SaveChangesAsync();
     }
 }

@@ -21,7 +21,8 @@ public class UsuarioConfiguration : IEntityTypeConfiguration<Usuario>
 
         builder.HasOne(u => u.Rol)
             .WithMany(r => r.Usuarios)
-            .HasForeignKey(u => u.RolId);
+            .HasForeignKey(u => u.RolId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         // Usuario admin de ejemplo (Firebase UID placeholder)
         builder.HasData(

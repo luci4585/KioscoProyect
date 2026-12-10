@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/services/api";
+import { useAuth } from "@/lib/AuthProvider";
+import { fmtFecha, fechaIsoAr } from "@/lib/fechas";
+import { parseNumero } from "@/lib/numero";
 import { IngresoMercaderia, Producto, Proveedor } from "@/types";
 
 interface DetalleForm {
@@ -28,19 +31,23 @@ const fmtMoney = (n: number) => `$${n.toLocaleString("es-AR", { minimumFractionD
 
 interface FiltrosCompras {
   proveedor: string;
-  observaciones: string;
   producto: string;
   fecha: string;
 }
 
 const emptyFiltros: FiltrosCompras = {
   proveedor: "",
-  observaciones: "",
   producto: "",
   fecha: "",
 };
 
 export default function IngresosPage() {
+  const { user, tienePermiso } = useAuth();
+  // La anulación de compras es exclusiva del Administrador (regla del
+  // backend: AdministradorGuard); el alta está disponible para todos los
+  // roles autenticados con "productos.consultar" (mismo guard que el
+  // backend en IngresosMercaderiaController).
+  const esAdmin = user?.rolNombre === "Administrador";
   const [ingresos, setIngresos] = useState<IngresoMercaderia[]>([]);
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
   const [productos, setProductos] = useState<Producto[]>([]);
@@ -87,11 +94,15 @@ export default function IngresosPage() {
     api
       .get<Proveedor[]>("/api/Proveedores")
       .then(setProveedores)
-      .catch(() => undefined);
+      .catch(() =>
+        setError("No se pudieron cargar los proveedores. Los combos del formulario quedarán vacíos; recargue la página.")
+      );
     api
       .get<Producto[]>("/api/Productos")
       .then(setProductos)
-      .catch(() => undefined);
+      .catch(() =>
+        setError("No se pudieron cargar los productos. Los combos del formulario quedarán vacíos; recargue la página.")
+      );
   }, []);
 
   const openCreate = () => {
@@ -122,13 +133,15 @@ export default function IngresosPage() {
   };
 
   // Relación N:M producto ↔ proveedor: el selector sólo ofrece los productos
-  // asociados al proveedor elegido. El backend valida la misma correspondencia
-  // y además rechaza los productos sin proveedor asignado.
+  // asociados al proveedor elegido y activos (el backend rechaza los de baja
+  // al guardar). `activo !== false`: para Empleado el estado viene en null.
   const productosDelProveedor = form.proveedorId
-    ? productos.filter((p) =>
-        (p.proveedorPrecios ?? []).some(
-          (x) => x.proveedorId === Number(form.proveedorId)
-        )
+    ? productos.filter(
+        (p) =>
+          p.activo !== false &&
+          (p.proveedorPrecios ?? []).some(
+            (x) => x.proveedorId === Number(form.proveedorId)
+          )
       )
     : [];
 
@@ -163,19 +176,19 @@ export default function IngresosPage() {
     setFormError(null);
 
     // Validación de interfaz (no reemplaza la del backend — RNF-051).
-    if (!form.proveedorId) return setFormError("El proveedor es requerido (RF-037).");
+    if (!form.proveedorId) return setFormError("El proveedor es requerido.");
     if (form.detalles.length === 0)
       return setFormError("Debe incluir al menos un producto.");
 
     const detalles: { productoId: number; cantidad: number; costoUnitario: number }[] = [];
     for (const [i, d] of form.detalles.entries()) {
       if (!d.productoId) return setFormError(`Detalle ${i + 1}: seleccione un producto.`);
-      const cantidad = Number(d.cantidad);
+      const cantidad = parseNumero(d.cantidad);
       if (!Number.isInteger(cantidad) || cantidad <= 0)
         return setFormError(`Detalle ${i + 1}: la cantidad debe ser un entero mayor a cero.`);
-      const costo = Number(d.costoUnitario);
+      const costo = parseNumero(d.costoUnitario);
       if (Number.isNaN(costo) || costo <= 0)
-        return setFormError(`Detalle ${i + 1}: el costo unitario debe ser mayor a cero (RF-039).`);
+        return setFormError(`Detalle ${i + 1}: el costo unitario debe ser mayor a cero.`);
       detalles.push({ productoId: Number(d.productoId), cantidad, costoUnitario: costo });
     }
 
@@ -198,9 +211,8 @@ export default function IngresosPage() {
       // contratos ni validaciones) para que el formulario informe la causa real.
       if (err instanceof ApiError && err.status === 403) {
         setFormError(
-          "No tiene permiso para registrar compras: la operación requiere el " +
-            "permiso 'stock.gestionar' (roles Administrador y Operador " +
-            "Administrativo). La compra NO fue registrada. Contacte al administrador."
+          "No tiene permiso para registrar compras. " +
+            "La compra NO fue registrada. Contacte al administrador."
         );
       } else {
         setFormError(err instanceof Error ? err.message : "Error al registrar la compra");
@@ -220,7 +232,7 @@ export default function IngresosPage() {
     }
   };
 
-  const fmtFecha = (iso: string) => new Date(iso).toLocaleString("es-AR");
+  // fmtFecha se importa de @/lib/fechas (zona horaria AR).
 
   const anularCompra = async (ing: IngresoMercaderia) => {
     if (
@@ -235,12 +247,19 @@ export default function IngresosPage() {
 
     const motivo = prompt("Motivo de la anulación (opcional):");
     if (motivo === null) return; // cancelado por el usuario
+    // El backend limita el motivo a 200 caracteres: se avisa ANTES de enviar
+    // para que el 400 no aparezca después de haber confirmado la anulación.
+    let motivoFinal = motivo;
+    if (motivoFinal.length > 200) {
+      if (!confirm("El motivo supera los 200 caracteres y será truncado. ¿Continuar?")) return;
+      motivoFinal = motivoFinal.slice(0, 200);
+    }
 
     setError(null);
     setInfo(null);
     try {
       await api.post(`/api/IngresosMercaderia/${ing.id}/anular`, {
-        motivo: motivo.trim() || null,
+        motivo: motivoFinal.trim() || null,
       });
       setInfo(`Compra #${ing.id} anulada. Se revirtió el stock incorporado.`);
       setDetalle(null);
@@ -255,7 +274,6 @@ export default function IngresosPage() {
   const handleSearch = () =>
     setFiltrosAplicados({
       proveedor: filtros.proveedor.trim(),
-      observaciones: filtros.observaciones.trim(),
       producto: filtros.producto.trim(),
       fecha: filtros.fecha.trim(),
     });
@@ -267,30 +285,25 @@ export default function IngresosPage() {
 
   // Representaciones posibles de la misma fecha, para que se pueda buscar
   // como "2026-12-07", "2026-12", "07/12/2026", "7/12/2026" o "18:58".
+  // Se usa SIEMPRE el día de negocio argentino (el que muestra la tabla),
+  // nunca la fecha local del equipo ni la fecha UTC del instante.
   const candidatosFecha = (iso: string): string[] => {
-    const d = new Date(iso);
-    const pad = (n: number) => String(n).padStart(2, "0");
+    const [anio, mes, dia] = fechaIsoAr(iso).split("-");
     return [
-      iso.slice(0, 10),
-      `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`,
-      `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`,
-      d.toLocaleString("es-AR"),
+      `${anio}-${mes}-${dia}`,
+      `${dia}/${mes}/${anio}`,
+      `${Number(dia)}/${Number(mes)}/${anio}`,
       fmtFecha(iso),
     ].map((s) => s.toLocaleLowerCase());
   };
 
   // Case-insensitive sobre lo que ya está en memoria: proveedor,
-  // observaciones, producto (detalles) y fecha.
+  // producto (detalles) y fecha. Observaciones ya no es criterio de búsqueda.
   const ingresosFiltrados = ingresos.filter((ing) => {
     const f = filtrosAplicados;
     if (
       f.proveedor &&
       !ing.proveedorNombre.toLocaleLowerCase().includes(f.proveedor.toLocaleLowerCase())
-    )
-      return false;
-    if (
-      f.observaciones &&
-      !(ing.observaciones ?? "").toLocaleLowerCase().includes(f.observaciones.toLocaleLowerCase())
     )
       return false;
     if (
@@ -308,13 +321,15 @@ export default function IngresosPage() {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h1 className="text-2xl font-bold text-gray-800">Compras de mercadería</h1>
-        <button
-          onClick={openCreate}
-          className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors text-sm"
-        >
-          Nueva compra
-        </button>
+        <h1 className="text-2xl font-bold text-black">Compras de mercadería</h1>
+        {tienePermiso("productos.consultar") && (
+          <button
+            onClick={openCreate}
+            className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors text-sm"
+          >
+            Nueva compra
+          </button>
+        )}
       </div>
 
       {loading && <p className="text-gray-600">Cargando compras...</p>}
@@ -345,7 +360,7 @@ export default function IngresosPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
             <div>
               <label htmlFor="ing-proveedor" className="block text-sm font-medium text-gray-700 mb-1">
-                Proveedor * (RF-037)
+                Proveedor *
               </label>
               <select
                 id="ing-proveedor"
@@ -354,11 +369,13 @@ export default function IngresosPage() {
                 className="w-full px-3 py-2 border border-gray-300 rounded-md text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               >
                 <option value="">Seleccionar proveedor</option>
-                {proveedores.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.razonSocial}
-                  </option>
-                ))}
+                {proveedores
+                  .filter((p) => p.activo !== false)
+                  .map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.razonSocial}
+                    </option>
+                  ))}
               </select>
             </div>
             <div>
@@ -431,7 +448,7 @@ export default function IngresosPage() {
                 </div>
                 <div className="w-32">
                   <label htmlFor={`det-costo-${i}`} className="block text-xs text-gray-600 mb-1">
-                    Costo unitario (RF-039)
+                    Costo unitario
                   </label>
                   <input
                     id={`det-costo-${i}`}
@@ -526,30 +543,32 @@ export default function IngresosPage() {
               {" "}El stock fue revertido y ya no computa en la cuenta corriente.
             </p>
           ) : null}
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700">Producto</th>
-                <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Cantidad</th>
-                <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Costo unitario</th>
-                <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Subtotal</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {detalle.detalles.map((d, i) => (
-                <tr key={d.id ?? i}>
-                  <td className="px-3 py-2 text-sm text-gray-900">{d.productoNombre}</td>
-                  <td className="px-3 py-2 text-sm text-gray-900 text-right">{d.cantidad}</td>
-                  <td className="px-3 py-2 text-sm text-gray-600 text-right">{fmtMoney(d.costoUnitario)}</td>
-                  <td className="px-3 py-2 text-sm text-gray-900 text-right">
-                    {fmtMoney(d.cantidad * d.costoUnitario)}
-                  </td>
+          <div className="overflow-x-auto rounded-lg border border-gray-200">
+            <table className="min-w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700">Producto</th>
+                  <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Cantidad</th>
+                  <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Costo unitario</th>
+                  <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Subtotal</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {detalle.detalles.map((d, i) => (
+                  <tr key={d.id ?? i}>
+                    <td className="px-3 py-2 text-sm text-gray-900">{d.productoNombre}</td>
+                    <td className="px-3 py-2 text-sm text-gray-900 text-right">{d.cantidad}</td>
+                    <td className="px-3 py-2 text-sm text-gray-600 text-right">{fmtMoney(d.costoUnitario)}</td>
+                    <td className="px-3 py-2 text-sm text-gray-900 text-right">
+                      {fmtMoney(d.cantidad * d.costoUnitario)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-          {!detalle.anulada && (
+          {!detalle.anulada && esAdmin && (
             <div className="flex justify-end mt-3">
               <button
                 onClick={() => anularCompra(detalle)}
@@ -571,7 +590,7 @@ export default function IngresosPage() {
         </div>
       )}
 
-      {/* Búsqueda por proveedor, observaciones, producto y fecha
+      {/* Búsqueda por proveedor, producto y fecha
           (client-side: no cambia el orden ni vuelve a pedir datos) */}
       <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -609,26 +628,13 @@ export default function IngresosPage() {
             </label>
             <input
               id="f-compra-fecha"
-              type="text"
+              type="date"
+              inputMode="text"
               value={filtros.fecha}
               onChange={(e) => setFiltros({ ...filtros, fecha: e.target.value })}
               onKeyDown={(e) => e.key === "Enter" && handleSearch()}
               className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               placeholder="Ej: 2026-12-07, 07/12/2026 o 18:58"
-            />
-          </div>
-          <div>
-            <label htmlFor="f-compra-observaciones" className="block text-xs font-medium text-gray-600 mb-1">
-              Observaciones
-            </label>
-            <input
-              id="f-compra-observaciones"
-              type="text"
-              value={filtros.observaciones}
-              onChange={(e) => setFiltros({ ...filtros, observaciones: e.target.value })}
-              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              placeholder="Buscar por observaciones"
             />
           </div>
         </div>
@@ -663,7 +669,7 @@ export default function IngresosPage() {
               <tr>
                 <th className="px-3 py-3 text-left text-sm font-semibold text-gray-700">Fecha</th>
                 <th className="px-3 py-3 text-left text-sm font-semibold text-gray-700">Proveedor</th>
-                <th className="px-3 py-3 text-left text-sm font-semibold text-gray-700">Observaciones</th>
+                <th className="px-3 py-3 text-left text-sm font-semibold text-gray-700">Productos</th>
                 <th className="px-3 py-3 text-center text-sm font-semibold text-gray-700">Estado</th>
                 <th className="px-3 py-3 text-right text-sm font-semibold text-gray-700">Acciones</th>
               </tr>
@@ -676,7 +682,16 @@ export default function IngresosPage() {
                 >
                   <td className="px-3 py-2 text-sm text-gray-900">{fmtFecha(ing.fecha)}</td>
                   <td className="px-3 py-2 text-sm text-gray-900">{ing.proveedorNombre}</td>
-                  <td className="px-3 py-2 text-sm text-gray-600">{ing.observaciones || "—"}</td>
+                  <td className="px-3 py-2 text-sm text-gray-600">
+                    {ing.detalles.length > 0
+                      ? ing.detalles
+                          .map(
+                            (d) =>
+                              `${d.productoNombre ?? `Producto #${d.productoId}`} ×${d.cantidad}`
+                          )
+                          .join(" · ")
+                      : "—"}
+                  </td>
                   <td className="px-3 py-2 text-center text-sm">
                     {ing.anulada ? (
                       <span className="inline-block rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
@@ -695,7 +710,7 @@ export default function IngresosPage() {
                     >
                       Ver detalle
                     </button>
-                    {!ing.anulada && (
+                    {!ing.anulada && esAdmin && (
                       <button
                         onClick={() => anularCompra(ing)}
                         className="text-red-600 hover:text-red-800"

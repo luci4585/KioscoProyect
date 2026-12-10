@@ -50,6 +50,17 @@ public class PagoProveedorValidatorTests
         result.Errors.Should().Contain(e => e.PropertyName == "Referencia");
     }
 
+    [Fact]
+    public void OrigenHistorico_EsInvalidoParaPagosNuevos()
+    {
+        var dto = new PagoProveedorCreateDto { Monto = 100, Origen = 1 };
+
+        var result = new PagoProveedorCreateValidator().Validate(dto);
+
+        result.IsValid.Should().BeFalse();
+        result.Errors.Should().Contain(e => e.PropertyName == "Origen");
+    }
+
     // ── Conciliación (aplicación) ───────────────────────────────────────────
 
     [Fact]

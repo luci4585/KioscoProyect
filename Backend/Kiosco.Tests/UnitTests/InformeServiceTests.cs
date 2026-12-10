@@ -4,6 +4,7 @@ using Kiosco.Application.DTOs;
 using Kiosco.Application.Services;
 using Kiosco.Domain.Entities;
 using Kiosco.Domain.Exceptions;
+using Kiosco.Domain.Fechas;
 using Kiosco.Infrastructure.Excel;
 using Kiosco.Infrastructure.Persistence.Context;
 using Kiosco.Infrastructure.Persistence.Repositories;
@@ -85,14 +86,13 @@ public class InformeServiceTests : IDisposable
 
     private async Task<int> SeedVentaAsync(
         int usuarioId, int productoId, int cantidad, decimal precio,
-        DateTime fecha, string metodo = "Efectivo", bool anulada = false, int? clienteId = null)
+        DateTime fecha, string metodo = "Efectivo", bool anulada = false)
     {
         var producto = await _context.Productos.FindAsync(productoId);
         var venta = new Venta
         {
             Fecha = fecha,
             UsuarioId = usuarioId,
-            ClienteId = clienteId,
             Total = precio * cantidad,
             MetodoPago = metodo,
             Anulada = anulada,
@@ -162,7 +162,8 @@ public class InformeServiceTests : IDisposable
         var resumen = await _service.GetResumenDiarioAsync(hoy);
 
         // RF-064
-        resumen.Fecha.Should().Be(hoy);
+        resumen.Fecha.Should().Be(FechaNegocio.InicioDiaUtc(hoy),
+            "la fecha del resumen es el inicio del día de negocio en hora AR");
         resumen.MontoInicialCaja.Should().Be(1000m);
         resumen.TotalIngresos.Should().Be(500m);
         resumen.TotalEgresos.Should().Be(200m);
@@ -214,39 +215,31 @@ public class InformeServiceTests : IDisposable
     // ── RF-059 / RF-060: ventas del período con filtros ────────────────────
 
     [Fact]
-    public async Task GetVentasPeriodo_FiltraPorFechaMetodoClienteYUsuario()
+    public async Task GetVentasPeriodo_FiltraPorFechaMetodoYUsuario()
     {
         var hoy = DateTime.Today;
         var usuarioA = await SeedUsuarioAsync("Vendedor", "A");
         var usuarioB = await SeedUsuarioAsync("Vendedor", "B");
         var productoId = await SeedProductoAsync();
 
-        var cliente = new Cliente { Nombre = "Cliente", Apellido = "Uno", Documento = "301" };
-        _context.Clientes.Add(cliente);
-        await _context.SaveChangesAsync();
-
-        await SeedVentaAsync(usuarioA, productoId, 1, 100, hoy.AddHours(9), "Efectivo", clienteId: cliente.Id);
+        await SeedVentaAsync(usuarioA, productoId, 1, 100, hoy.AddHours(9), "Efectivo");
         await SeedVentaAsync(usuarioB, productoId, 2, 100, hoy.AddHours(10), "Crédito");
         await SeedVentaAsync(usuarioA, productoId, 3, 100, hoy.AddDays(-1), "Efectivo"); // fuera de fecha
 
         // Sin filtros (solo el día): 2 ventas, 300 total.
-        var general = await _service.GetVentasPeriodoAsync(hoy, hoy, null, null, null);
+        var general = await _service.GetVentasPeriodoAsync(hoy, hoy, null, null);
         general.Cantidad.Should().Be(2, "RF-059: ventas del período");
         general.TotalVendido.Should().Be(300m);
 
         // RF-060: método de pago.
-        var porMetodo = await _service.GetVentasPeriodoAsync(hoy, hoy, null, null, "Crédito");
+        var porMetodo = await _service.GetVentasPeriodoAsync(hoy, hoy, null, "Crédito");
         porMetodo.Cantidad.Should().Be(1);
         porMetodo.TotalVendido.Should().Be(200m);
 
         // RF-060: usuario.
-        var porUsuario = await _service.GetVentasPeriodoAsync(hoy, hoy, usuarioA, null, null);
+        var porUsuario = await _service.GetVentasPeriodoAsync(hoy, hoy, usuarioA, null);
         porUsuario.Cantidad.Should().Be(1);
         porUsuario.Ventas.Single().UsuarioNombre.Should().Be("Vendedor A");
-
-        // RF-060: cliente.
-        var porCliente = await _service.GetVentasPeriodoAsync(hoy, hoy, null, cliente.Id, null);
-        porCliente.Cantidad.Should().Be(1);
 
         // RF-066: ganancia del informe de ventas (100 + 200 = 300;
         // costo 3 unidades × 60 = 180 → 300 − 180 = 120).
@@ -256,7 +249,7 @@ public class InformeServiceTests : IDisposable
     [Fact]
     public async Task GetVentasPeriodo_PeriodoInvalido_LanzaBusinessRule()
     {
-        var act = () => _service.GetVentasPeriodoAsync(DateTime.Today, DateTime.Today.AddDays(-2), null, null, null);
+        var act = () => _service.GetVentasPeriodoAsync(DateTime.Today, DateTime.Today.AddDays(-2), null, null);
         await act.Should().ThrowAsync<BusinessRuleException>("el período no puede estar invertido");
     }
 
@@ -432,16 +425,278 @@ public class InformeServiceTests : IDisposable
         var sheet = workbook.Worksheet(1);
         sheet.RangeUsed()!.RowCount().Should().Be(4,
             "título + encabezados + venta vigente + venta anulada");
-        sheet.Cell(2, 7).GetValue<string>().Should().Be("Anulada");
+        sheet.Cell(2, 6).GetValue<string>().Should().Be("Anulada");
 
         var filas = Enumerable.Range(3, 2).Select(r => new
         {
             Id = sheet.Cell(r, 1).GetValue<int>(),
-            Estado = sheet.Cell(r, 7).GetValue<string>()
+            Estado = sheet.Cell(r, 6).GetValue<string>()
         });
         filas.Should().Contain(f => f.Id == activaId && f.Estado == "No",
             "la venta vigente se identifica como No");
         filas.Should().Contain(f => f.Id == anuladaId && f.Estado == "Sí",
             "la venta anulada se incluye y se identifica como Sí");
+    }
+
+    // ── Regresión: Rango() debe respetar 'desde' y 'hasta' (múltiples días) ──
+
+    /// <summary>
+    /// Semilla común para los tests de rango. Perímetro: 18/11 a 20/11.
+    /// Se siembran operaciones en el PRIMER y ÚLTIMO día de negocio (y en el
+    /// borde exacto de inicio, que en hora argentina es 03:00Z) e
+    /// inmediatamente fuera del período (un segundo antes del primer día y
+    /// exactamente en el límite exclusivo del último).
+    /// </summary>
+    private async Task<(int UsuarioId, int ProductoId, DateTime Desde, DateTime Hasta,
+        int AntesId, int PrimeroId, int MedioId, int UltimoId, int DespuesId)> SeedRangoAsync()
+    {
+        var desde = new DateTime(2026, 11, 18);
+        var hasta = desde.AddDays(2); // 20/11
+        var usuarioId = await SeedUsuarioAsync();
+        var productoId = await SeedProductoAsync(codigo: "RANGO-1");
+
+        // Un segundo ANTES de que empiece el primer día de negocio
+        // (17/11 23:59:59 AR = 18/11 02:59:59Z): queda fuera del rango.
+        var antesId = await SeedVentaAsync(usuarioId, productoId, 1, 100,
+            FechaNegocio.InicioDiaUtc(desde).AddSeconds(-1));
+        // Borde exacto de inicio del primer día (18/11 00:00 AR = 03:00Z).
+        var primeroId = await SeedVentaAsync(usuarioId, productoId, 1, 100,
+            FechaNegocio.InicioDiaUtc(desde));
+        var medioId = await SeedVentaAsync(usuarioId, productoId, 1, 100,
+            desde.AddDays(1).AddHours(12));
+        var ultimoId = await SeedVentaAsync(usuarioId, productoId, 1, 100,
+            hasta.AddHours(23).AddMinutes(59).AddSeconds(59));   // 20/11 23:59:59
+        // Exactamente en el límite exclusivo: ya pertenece al día 21/11.
+        var despuesId = await SeedVentaAsync(usuarioId, productoId, 1, 100,
+            FechaNegocio.FinDiaUtcExclusivo(hasta));
+
+        return (usuarioId, productoId, desde, hasta,
+            antesId, primeroId, medioId, ultimoId, despuesId);
+    }
+
+    [Fact]
+    public async Task GetVentasPeriodo_VariosDias_IncluyePrimerYUltimoDiaYExcluyeFuera()
+    {
+        var s = await SeedRangoAsync();
+
+        var informe = await _service.GetVentasPeriodoAsync(s.Desde, s.Hasta, null, null);
+
+        informe.Cantidad.Should().Be(3,
+            "deben entrar las ventas de los tres días del período");
+        informe.TotalVendido.Should().Be(300m);
+        informe.Ventas.Should().Contain(v => v.Id == s.PrimeroId, "venta del primer día a las 00:00:00");
+        informe.Ventas.Should().Contain(v => v.Id == s.MedioId, "venta del día intermedio");
+        informe.Ventas.Should().Contain(v => v.Id == s.UltimoId, "venta del último día a las 23:59:59");
+        informe.Ventas.Should().NotContain(v => v.Id == s.AntesId, "fecha inmediatamente anterior");
+        informe.Ventas.Should().NotContain(v => v.Id == s.DespuesId, "límite exclusivo del día siguiente");
+        informe.Desde.Should().Be(FechaNegocio.InicioDiaUtc(s.Desde),
+            "inicio del primer día de negocio (00:00 AR)");
+        informe.Hasta.Should().Be(FechaNegocio.InicioDiaUtc(s.Hasta),
+            "el DTO informa el último día de negocio incluido");
+    }
+
+    [Fact]
+    public async Task GetVentasPeriodo_UnSoloDia_RespetaLimitesDelDia()
+    {
+        var s = await SeedRangoAsync();
+
+        var informe = await _service.GetVentasPeriodoAsync(s.Hasta, s.Hasta, null, null);
+
+        informe.Cantidad.Should().Be(1, "sólo la venta del último día");
+        informe.Ventas.Single().Id.Should().Be(s.UltimoId);
+        informe.Desde.Should().Be(FechaNegocio.InicioDiaUtc(s.Hasta));
+        informe.Hasta.Should().Be(FechaNegocio.InicioDiaUtc(s.Hasta),
+            "en un solo día desde y hasta coinciden (inicio del día de negocio)");
+    }
+
+    [Fact]
+    public async Task GetGananciaPeriodo_VariosDias_IncluyePrimerYUltimoDia()
+    {
+        var s = await SeedRangoAsync();
+
+        var informe = await _service.GetGananciaPeriodoAsync(s.Desde, s.Hasta);
+
+        informe.TotalVendido.Should().Be(300m, "3 ventas × 100; ninguna del día anterior o posterior");
+        informe.Desde.Should().Be(FechaNegocio.InicioDiaUtc(s.Desde));
+        informe.Hasta.Should().Be(FechaNegocio.InicioDiaUtc(s.Hasta));
+    }
+
+    [Fact]
+    public async Task GetMasVendidos_VariosDias_IncluyePrimerYUltimoDia()
+    {
+        var s = await SeedRangoAsync();
+
+        var ranking = (await _service.GetMasVendidosAsync(s.Desde, s.Hasta, null)).ToList();
+
+        ranking.Should().HaveCount(1);
+        ranking[0].UnidadesVendidas.Should().Be(3, "una unidad por cada día del período");
+        ranking[0].TotalVendido.Should().Be(300m);
+    }
+
+    [Fact]
+    public async Task GetCajaPeriodo_VariosDias_IncluyeCajasDeTodosLosDias()
+    {
+        var desde = new DateTime(2026, 11, 18);
+        var hasta = desde.AddDays(2);
+        var usuarioId = await SeedUsuarioAsync();
+        var antes = await SeedCajaAsync(usuarioId, 100,
+            FechaNegocio.InicioDiaUtc(desde).AddSeconds(-1));
+        var primero = await SeedCajaAsync(usuarioId, 200, FechaNegocio.InicioDiaUtc(desde));
+        var ultimo = await SeedCajaAsync(usuarioId, 300, hasta.AddHours(20));
+        var despues = await SeedCajaAsync(usuarioId, 400,
+            FechaNegocio.FinDiaUtcExclusivo(hasta));
+
+        var cajas = (await _service.GetCajaPeriodoAsync(desde, hasta)).ToList();
+
+        cajas.Select(c => c.Id).Should().BeEquivalentTo(new[] { primero, ultimo });
+        cajas.Select(c => c.Id).Should().NotContain(antes);
+        cajas.Select(c => c.Id).Should().NotContain(despues);
+    }
+
+    [Fact]
+    public async Task ExportarAsync_Ventas_VariosDias_IncluyePrimerYUltimoDia()
+    {
+        var s = await SeedRangoAsync();
+
+        var bytes = await _service.ExportarAsync("ventas", s.Desde, s.Hasta);
+
+        using var stream = new MemoryStream(bytes);
+        using var workbook = new XLWorkbook(stream);
+        var sheet = workbook.Worksheet(1);
+        sheet.RangeUsed()!.RowCount().Should().Be(5, "título + encabezados + 3 ventas del período");
+        var ids = Enumerable.Range(3, 3).Select(r => sheet.Cell(r, 1).GetValue<int>()).ToList();
+        ids.Should().BeEquivalentTo(new[] { s.PrimeroId, s.MedioId, s.UltimoId });
+        ids.Should().NotContain(s.AntesId).And.NotContain(s.DespuesId);
+    }
+
+    [Fact]
+    public async Task ExportarAsync_InformesDiarios_VariosDias_GeneraUnaFilaPorDia()
+    {
+        var s = await SeedRangoAsync();
+
+        var bytes = await _service.ExportarAsync("informes-diarios", s.Desde, s.Hasta);
+
+        using var stream = new MemoryStream(bytes);
+        using var workbook = new XLWorkbook(stream);
+        workbook.Worksheet(1).RangeUsed()!.RowCount().Should().Be(5,
+            "título + encabezados + un resumen por cada uno de los 3 días");
+    }
+
+    [Fact]
+    public async Task ExportarAsync_Ganancias_VariosDias_GeneraUnaFilaPorDia()
+    {
+        var s = await SeedRangoAsync();
+
+        var bytes = await _service.ExportarAsync("ganancias", s.Desde, s.Hasta);
+
+        using var stream = new MemoryStream(bytes);
+        using var workbook = new XLWorkbook(stream);
+        workbook.Worksheet(1).RangeUsed()!.RowCount().Should().Be(5,
+            "título + encabezados + una ganancia por cada uno de los 3 días");
+    }
+
+    [Fact]
+    public async Task ExportarAsync_IngresosMercaderia_VariosDias_ExcluyeLimiteSuperiorDelDiaSiguiente()
+    {
+        var rubro = new Rubro { Nombre = $"Rubro {Guid.NewGuid():N}"[..14], Descripcion = "t" };
+        var proveedor = new Proveedor { RazonSocial = "Proveedor rango" };
+        _context.AddRange(rubro, proveedor);
+        await _context.SaveChangesAsync();
+        var producto = new Producto
+        {
+            Nombre = "Producto rango",
+            Codigo = $"RNG-{Guid.NewGuid():N}"[..9],
+            RubroId = rubro.Id,
+            PrecioVenta = 20m,
+            Costo = 10m,
+            StockMinimo = 1
+        };
+        _context.Productos.Add(producto);
+        await _context.SaveChangesAsync();
+
+        var desde = new DateTime(2026, 11, 18, 0, 0, 0, DateTimeKind.Utc);
+        var hasta = desde.AddDays(2); // 20/11
+
+        IngresoMercaderia Compra(DateTime fecha) => new()
+        {
+            Fecha = fecha,
+            ProveedorId = proveedor.Id,
+            Detalles = new List<DetalleIngresoMercaderia>
+            {
+                new() { ProductoId = producto.Id, Cantidad = 1, CostoUnitario = 10m }
+            }
+        };
+
+        _context.IngresosMercaderia.AddRange(
+            Compra(FechaNegocio.InicioDiaUtc(desde).AddSeconds(-1)),       // fuera (antes)
+            Compra(FechaNegocio.InicioDiaUtc(desde)),                      // borde de inicio: dentro
+            Compra(hasta.AddHours(23)),                                    // último día
+            Compra(FechaNegocio.FinDiaUtcExclusivo(hasta)));               // límite exclusivo: fuera
+        await _context.SaveChangesAsync();
+
+        var bytes = await _service.ExportarAsync("ingresos-mercaderia", desde, hasta);
+
+        using var stream = new MemoryStream(bytes);
+        using var workbook = new XLWorkbook(stream);
+        workbook.Worksheet(1).RangeUsed()!.RowCount().Should().Be(4,
+            "título + encabezados + 2 compras dentro del rango; la del día siguiente se excluye");
+    }
+
+    // ── Zona horaria de negocio (America/Argentina/Buenos_Aires) ────────────
+
+    [Fact]
+    public async Task GetVentasPeriodo_Frontera2330Argentina_IncluyeElDiaLocal()
+    {
+        var dia = new DateTime(2026, 11, 20);
+        var usuarioId = await SeedUsuarioAsync();
+        var productoId = await SeedProductoAsync(codigo: "FRON-1");
+
+        // 20/11 23:30 AR = 21/11 02:30 UTC → pertenece al día 20.
+        var ultimaHora = await SeedVentaAsync(usuarioId, productoId, 1, 100,
+            new DateTime(2026, 11, 21, 2, 30, 0, DateTimeKind.Utc));
+        // 21/11 00:30 AR = 21/11 03:30 UTC → pertenece al día 21 (fuera).
+        var madrugada = await SeedVentaAsync(usuarioId, productoId, 1, 100,
+            new DateTime(2026, 11, 21, 3, 30, 0, DateTimeKind.Utc));
+
+        var informe = await _service.GetVentasPeriodoAsync(dia, dia, null, null);
+
+        informe.Cantidad.Should().Be(1,
+            "la venta de las 23:30 AR entra en su día; la de las 00:30 AR del día siguiente no");
+        informe.Ventas.Should().Contain(v => v.Id == ultimaHora);
+        informe.Ventas.Should().NotContain(v => v.Id == madrugada);
+    }
+
+    [Fact]
+    public async Task GetResumenDiario_DiaDeNegocioArgentina_NoSeSolapaConElSiguiente()
+    {
+        var dia = new DateTime(2026, 11, 20);
+        var usuarioId = await SeedUsuarioAsync();
+        var productoId = await SeedProductoAsync(codigo: "FRON-2");
+
+        // 20/11 23:30 AR → cuenta en el resumen del 20.
+        await SeedVentaAsync(usuarioId, productoId, 2, 100,
+            new DateTime(2026, 11, 21, 2, 30, 0, DateTimeKind.Utc));
+        // 21/11 00:30 AR → NO cuenta en el resumen del 20.
+        await SeedVentaAsync(usuarioId, productoId, 5, 100,
+            new DateTime(2026, 11, 21, 3, 30, 0, DateTimeKind.Utc));
+
+        var resumen = await _service.GetResumenDiarioAsync(dia);
+
+        resumen.TotalVentas.Should().Be(200m, "sólo la venta de las 23:30 AR");
+        resumen.CantidadVentas.Should().Be(1);
+        resumen.Fecha.Should().Be(FechaNegocio.InicioDiaUtc(dia));
+    }
+
+    [Fact]
+    public async Task ExportarAsync_DiarioMasDe90Dias_LanzaBusinessRule()
+    {
+        // Evita el N+1 de una consulta por día en rangos de meses.
+        var act = () => _service.ExportarAsync("informes-diarios",
+            new DateTime(2026, 1, 1), new DateTime(2026, 6, 30));
+        await act.Should().ThrowAsync<BusinessRuleException>().WithMessage("*90*");
+
+        var act2 = () => _service.ExportarAsync("ganancias",
+            new DateTime(2026, 1, 1), new DateTime(2026, 6, 30));
+        await act2.Should().ThrowAsync<BusinessRuleException>().WithMessage("*90*");
     }
 }

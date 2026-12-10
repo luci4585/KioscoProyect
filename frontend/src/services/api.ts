@@ -35,10 +35,20 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    // Sin conexión o el servidor no responde: mensaje en español y con
+    // status 0 (no confunde con 401/403 del backend ni cierra sesión).
+    throw new ApiError(
+      "No se pudo conectar con el servidor. Verifique su conexión e intente nuevamente.",
+      0
+    );
+  }
 
   if (!response.ok) {
     throw new ApiError(await extractErrorMessage(response), response.status);
@@ -74,6 +84,9 @@ async function extractErrorMessage(response: Response): Promise<string> {
       .filter((m): m is string => typeof m === "string" && m.length > 0);
     if (messages.length > 0) return messages.join(" ");
   }
+
+  // Sin cuerpo (ForbidResult del backend): el mensaje debe ser claro.
+  if (response.status === 403) return "No tenés permiso para esta acción.";
 
   return fallback;
 }

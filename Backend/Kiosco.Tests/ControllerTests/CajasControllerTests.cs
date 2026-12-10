@@ -52,11 +52,29 @@ public class CajasControllerTests : IDisposable
 
     public void Dispose() => _context.Dispose();
 
-    private async Task<int> SeedUsuarioAsync()
+    private async Task<int> SeedUsuarioAsync(string codigoPermiso = "caja.abrir")
     {
+        // Permiso del rol: el cierre exige caja.cerrar O caja.abrir (regla de
+        // "quien puede abrir también puede cerrar"), así que el usuario de
+        // prueba recibe uno de los dos códigos en su rol.
+        var permiso = await _context.Permisos
+            .FirstOrDefaultAsync(p => p.Codigo == codigoPermiso);
+        if (permiso == null)
+        {
+            permiso = new Permiso
+            {
+                Codigo = codigoPermiso,
+                Nombre = codigoPermiso,
+                Descripcion = "t"
+            };
+            _context.Permisos.Add(permiso);
+            await _context.SaveChangesAsync();
+        }
+
         var rol = new Rol { Nombre = $"Rol {Guid.NewGuid():N}"[..14], Descripcion = "t" };
         _context.Roles.Add(rol);
         await _context.SaveChangesAsync();
+        _context.RolPermisos.Add(new RolPermiso { RolId = rol.Id, PermisoId = permiso.Id });
 
         var usuario = new Usuario
         {
@@ -96,6 +114,19 @@ public class CajasControllerTests : IDisposable
         var badRequest = result.Result.Should().BeAssignableTo<ObjectResult>().Which;
         badRequest.StatusCode.Should().Be(400);
         badRequest.Value.Should().BeOfType<ValidationProblemDetails>();
+    }
+
+    [Fact]
+    public async Task Abrir_MontoCero_Return400ValidationProblem()
+    {
+        await SeedUsuarioAsync();
+
+        var result = await _controller.AbrirCaja(new CajaAperturaDto { MontoInicial = 0 });
+
+        var badRequest = result.Result.Should().BeAssignableTo<ObjectResult>().Which;
+        badRequest.StatusCode.Should().Be(400);
+        badRequest.Value.Should().BeOfType<ValidationProblemDetails>();
+        (await _context.Cajas.CountAsync()).Should().Be(0, "una apertura en cero no crea la caja");
     }
 
     [Fact]
@@ -179,6 +210,29 @@ public class CajasControllerTests : IDisposable
         badRequest.StatusCode.Should().Be(400);
     }
 
+    // ── Regla de acceso a los movimientos: caja.movimientos O caja.abrir ────
+
+    [Fact]
+    public async Task RegistrarMovimiento_UsuarioSinNingunPermisoDeCaja_Return403()
+    {
+        // Usuario interno activo sin caja.movimientos ni caja.abrir: el
+        // backend debe denegar (el frontend no debería mostrar el formulario).
+        await SeedUsuarioAsync("productos.consultar");
+        var abierta = await _controller.AbrirCaja(new CajaAperturaDto { MontoInicial = 500 });
+        var cajaId = ((CajaDto)((CreatedAtActionResult)abierta.Result!).Value!).Id;
+
+        var result = await _controller.RegistrarMovimiento(cajaId, new MovimientoCajaCreateDto
+        {
+            TipoMovimiento = "Ingreso",
+            Monto = 100,
+            Descripcion = "t"
+        });
+
+        result.Result.Should().BeOfType<ForbidResult>();
+        (await _context.MovimientosCaja.CountAsync()).Should().Be(0,
+            "sin permiso no se registra el movimiento");
+    }
+
     // ── RF-056 / RF-057: cierre ─────────────────────────────────────────────
 
     [Fact]
@@ -220,6 +274,56 @@ public class CajasControllerTests : IDisposable
 
         var act = () => _controller.CerrarCaja(9999, new CajaCierreDto { MontoFinalInformado = 0 });
         await act.Should().ThrowAsync<EntityNotFoundException>();
+    }
+
+    // ── Regla de acceso al cierre: caja.cerrar O caja.abrir ─────────────────
+
+    [Fact]
+    public async Task Cerrar_UsuarioSoloConCajaCerrar_PuedeCerrar()
+    {
+        // Caso Operador Administrativo: tiene caja.cerrar (y también abrir).
+        await SeedUsuarioAsync("caja.cerrar");
+        var abierta = await _controller.AbrirCaja(new CajaAperturaDto { MontoInicial = 500 });
+        var cajaId = ((CajaDto)((CreatedAtActionResult)abierta.Result!).Value!).Id;
+
+        var result = await _controller.CerrarCaja(cajaId, new CajaCierreDto { MontoFinalInformado = 500 });
+
+        result.Result.Should().BeOfType<OkObjectResult>("caja.cerrar alcanza para cerrar");
+        ((CajaDto)((OkObjectResult)result.Result!).Value!).Abierta.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Cerrar_UsuarioSinNingunPermisoDeCaja_Return403()
+    {
+        // Usuario interno activo pero sin caja.cerrar ni caja.abrir: el
+        // backend debe denegar (el frontend no debería mostrar el botón).
+        await SeedUsuarioAsync("productos.consultar");
+        var abierta = await _controller.AbrirCaja(new CajaAperturaDto { MontoInicial = 500 });
+        var cajaId = ((CajaDto)((CreatedAtActionResult)abierta.Result!).Value!).Id;
+
+        var result = await _controller.CerrarCaja(cajaId, new CajaCierreDto { MontoFinalInformado = 500 });
+
+        result.Result.Should().BeOfType<ForbidResult>();
+        (await _context.Cajas.SingleAsync(c => c.Id == cajaId)).Abierta.Should().BeTrue(
+            "sin permiso la caja no se cierra");
+    }
+
+    [Fact]
+    public async Task Cerrar_UsuarioDeshabilitado_Return403()
+    {
+        // Baja lógica: el usuario no debe poder cerrar aunque su rol tenga permiso.
+        var usuarioId = await SeedUsuarioAsync("caja.abrir");
+        var usuario = await _context.Usuarios.SingleAsync(u => u.Id == usuarioId);
+        usuario.Activo = false;
+        await _context.SaveChangesAsync();
+
+        var abierta = await _controller.AbrirCaja(new CajaAperturaDto { MontoInicial = 500 });
+        var cajaId = ((CajaDto)((CreatedAtActionResult)abierta.Result!).Value!).Id;
+
+        var result = await _controller.CerrarCaja(cajaId, new CajaCierreDto { MontoFinalInformado = 500 });
+
+        result.Result.Should().BeOfType<ForbidResult>(
+            "GetPermisosByFirebaseUidAsync devuelve vacío para usuarios inactivos");
     }
 
     // ── RF-054 / RF-058: consulta e historial ───────────────────────────────

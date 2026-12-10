@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Kiosco.Application.DTOs;
 
 public class ProductoDto
@@ -12,7 +14,13 @@ public class ProductoDto
     public decimal Costo { get; set; }
     public int StockActual { get; set; }
     public int StockMinimo { get; set; }
-    public bool Activo { get; set; }
+
+    /// <summary>
+    /// Estado activo/inactivo. Se omite de la respuesta cuando el consultor
+    /// no debe verlo (Empleado), sin alterar los datos de los demás roles.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Activo { get; set; }
 
     // Relación N:M producto ↔ proveedor (tabla "ProductoProveedor") con el
     // precio de compra pactado por proveedor. PrecioCompra null = vacío.
@@ -55,7 +63,8 @@ public class ProductoUpdateDto
     public decimal Costo { get; set; }
     public int StockMinimo { get; set; }
 
-    // Relación N:M: al actualizar se reemplaza la colección completa
-    // (asociaciones y precios por proveedor).
-    public List<ProveedorPrecioDto> ProveedorPrecios { get; set; } = new();
+    // Relación N:M. null = la colección NO vino en la petición: se conservan
+    // las relaciones existentes (no es una orden de borrar). Una lista, aunque
+    // esté vacía, sí reemplaza la colección completa.
+    public List<ProveedorPrecioDto>? ProveedorPrecios { get; set; }
 }

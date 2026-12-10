@@ -14,11 +14,7 @@ public class VentaConfiguration : IEntityTypeConfiguration<Venta>
 
         builder.HasOne(v => v.Usuario)
             .WithMany(u => u.Ventas)
-            .HasForeignKey(v => v.UsuarioId);
-
-        builder.HasOne(v => v.Cliente)
-            .WithMany(c => c.Ventas)
-            .HasForeignKey(v => v.ClienteId)
-            .IsRequired(false);
+            .HasForeignKey(v => v.UsuarioId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

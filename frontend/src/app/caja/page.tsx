@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/services/api";
+import { useAuth } from "@/lib/AuthProvider";
+import { fmtFecha } from "@/lib/fechas";
+import { parseNumero } from "@/lib/numero";
 import { Caja, MovimientoCaja } from "@/types";
 
 interface MovimientoForm {
@@ -16,7 +19,6 @@ const fmtMoney = (n: number) => `$${n.toLocaleString("es-AR", { minimumFractionD
 
 interface FiltrosMovimientos {
   tipo: string;
-  descripcion: string;
   responsable: string;
 }
 
@@ -25,10 +27,17 @@ interface FiltrosHistorial {
   estado: string;
 }
 
-const emptyFiltrosMov: FiltrosMovimientos = { tipo: "", descripcion: "", responsable: "" };
+const emptyFiltrosMov: FiltrosMovimientos = { tipo: "", responsable: "" };
 const emptyFiltrosHist: FiltrosHistorial = { numero: "", estado: "" };
 
 export default function CajaPage() {
+  const { tienePermiso } = useAuth();
+  // Regla de cierre (backend idem): quien tiene caja.cerrar o caja.abrir
+  // puede cerrar; movimientos admiten caja.movimientos o caja.abrir.
+  const puedeCerrar = tienePermiso("caja.cerrar") || tienePermiso("caja.abrir");
+  // Registro de ingresos/egresos (backend idem): caja.movimientos o
+  // caja.abrir, con lo que el rol Empleado también puede registrarlos.
+  const puedeRegistrar = tienePermiso("caja.movimientos") || tienePermiso("caja.abrir");
   const [cajaAbierta, setCajaAbierta] = useState<Caja | null>(null);
   const [historial, setHistorial] = useState<Caja[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,6 +59,9 @@ export default function CajaPage() {
 
   // Detalle del historial (RF-058)
   const [detalle, setDetalle] = useState<Caja | null>(null);
+  // Mismo mecanismo de desplazamiento que Stock/Productos: referencia a la
+  // sección de detalle + scrollIntoView suave apenas se abre.
+  const detalleRef = useRef<HTMLDivElement>(null);
 
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -100,10 +112,11 @@ export default function CajaPage() {
 
   // RF-051: apertura con monto inicial.
   const handleAbrir = async () => {
+    if (abriendo) return; // Enter no debe duplicar la apertura
     setFormError(null);
-    const monto = Number(montoApertura);
-    if (Number.isNaN(monto) || monto < 0) {
-      setFormError("El monto inicial no puede ser negativo.");
+    const monto = parseNumero(montoApertura);
+    if (Number.isNaN(monto) || monto <= 0) {
+      setFormError("El monto inicial debe ser mayor a cero.");
       return;
     }
     setAbriendo(true);
@@ -123,7 +136,7 @@ export default function CajaPage() {
   const handleRegistrarMovimiento = async () => {
     setFormError(null);
     if (!cajaAbierta) return;
-    const monto = Number(movimiento.monto);
+    const monto = parseNumero(movimiento.monto);
     if (Number.isNaN(monto) || monto <= 0) {
       setFormError("El monto debe ser mayor a cero.");
       return;
@@ -149,11 +162,23 @@ export default function CajaPage() {
 
   // RF-056 / RF-057: cierre con monto informado y diferencia.
   const handleCerrar = async () => {
+    if (cerrando) return; // el doble click no debe repetir el POST de cierre
     setFormError(null);
     if (!cajaAbierta) return;
-    const monto = Number(montoFinal);
+    const monto = parseNumero(montoFinal);
     if (Number.isNaN(monto) || monto < 0) {
       setFormError("El monto final informado no puede ser negativo.");
+      return;
+    }
+    // Cierre irreversible: se confirma con los importes a la vista.
+    if (
+      !confirm(
+        `¿Cerrar la caja #${cajaAbierta.id}?\n\n` +
+          `Saldo calculado: ${fmtMoney(cajaAbierta.saldoCalculado)}\n` +
+          `Monto informado: ${fmtMoney(monto)}\n\n` +
+          "Esta acción no se puede deshacer."
+      )
+    ) {
       return;
     }
     setCerrando(true);
@@ -178,22 +203,42 @@ export default function CajaPage() {
     }
   };
 
+  // Al abrir el modal se refresca la caja: el "Saldo calculado" que se
+  // confirma debe reflejar los movimientos ocurridos desde la carga inicial.
+  const abrirCierre = async () => {
+    setFormError(null);
+    try {
+      const data = await api.get<Caja | null>("/api/Cajas/abierta");
+      if (data) {
+        setCajaAbierta(data);
+        setShowCierre(true);
+      } else {
+        await load(); // se cerró en otra pestaña: no hay nada que cerrar
+      }
+    } catch {
+      // Sin refresh se conserva el valor en memoria (no se bloquea el cierre).
+      setShowCierre(true);
+    }
+  };
+
   const verDetalle = async (id: number) => {
     setError(null);
     try {
       const data = await api.get<Caja>(`/api/Cajas/${id}`);
       setDetalle(data);
+      // Detalle abierto: se desplaza hasta su sección (mismo patrón que
+      // verHistorial; si falla la carga no hay sección y no se desplaza).
+      requestAnimationFrame(() => {
+        detalleRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Error al cargar el detalle");
     }
   };
 
-  const fmtFecha = (iso: string) => new Date(iso).toLocaleString("es-AR");
-
   const handleSearchMov = () =>
     setFiltrosMovAplicados({
       tipo: filtrosMov.tipo.trim(),
-      descripcion: filtrosMov.descripcion.trim(),
       responsable: filtrosMov.responsable.trim(),
     });
 
@@ -221,11 +266,6 @@ export default function CajaPage() {
       if (f.tipo && !m.tipoMovimiento.toLocaleLowerCase().includes(f.tipo.toLocaleLowerCase()))
         return false;
       if (
-        f.descripcion &&
-        !(m.descripcion ?? "").toLocaleLowerCase().includes(f.descripcion.toLocaleLowerCase())
-      )
-        return false;
-      if (
         f.responsable &&
         !m.usuarioNombre.toLocaleLowerCase().includes(f.responsable.toLocaleLowerCase())
       )
@@ -245,7 +285,9 @@ export default function CajaPage() {
   });
 
   const movimientosAbiertos = cajaAbierta ? filtrarMovimientos(cajaAbierta.movimientos) : [];
-  const movimientosDetalle = detalle ? filtrarMovimientos(detalle.movimientos) : [];
+  // Los filtros de movimientos aplican sólo a la caja abierta: el detalle
+  // del historial se muestra tal cual, sin filtros ocultos.
+  const movimientosDetalle = detalle ? detalle.movimientos : [];
 
   const renderMovimientos = (movs: MovimientoCaja[]) => (
     <table className="min-w-full divide-y divide-gray-200">
@@ -285,16 +327,13 @@ export default function CajaPage() {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h1 className="text-2xl font-bold text-gray-800">Caja</h1>
-        {cajaAbierta && !showCierre && (
+        <h1 className="text-2xl font-bold text-black">Caja</h1>
+        {cajaAbierta && !showCierre && puedeCerrar && (
           <button
-            onClick={() => {
-              setShowCierre(true);
-              setFormError(null);
-            }}
+            onClick={abrirCierre}
             className="bg-red-600 text-white px-4 py-2 rounded-md hover:bg-red-700 transition-colors text-sm"
           >
-            Cerrar caja (RF-056)
+            Cerrar caja
           </button>
         )}
       </div>
@@ -320,7 +359,7 @@ export default function CajaPage() {
       )}
 
       {/* Sin caja abierta → apertura (RF-051) */}
-      {!loading && !cajaAbierta && !showCierre && (
+      {!loading && !cajaAbierta && !showCierre && tienePermiso("caja.abrir") && (
         <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4 max-w-md">
           <h2 className="text-lg font-semibold text-gray-800 mb-3">Abrir caja</h2>
           <label htmlFor="caja-monto" className="block text-sm font-medium text-gray-700 mb-1">
@@ -344,6 +383,17 @@ export default function CajaPage() {
           >
             {abriendo ? "Abriendo..." : "Abrir caja"}
           </button>
+        </div>
+      )}
+
+      {/* Sin caja abierta y sin permiso para abrirla → explicar por qué */}
+      {!loading && !cajaAbierta && !showCierre && !tienePermiso("caja.abrir") && (
+        <div className="mb-6 bg-amber-50 border border-amber-200 rounded-lg p-4 max-w-md">
+          <p className="text-sm text-amber-800">
+            No hay ninguna caja abierta y tu rol no tiene el permiso{" "}
+            <span className="font-mono">caja.abrir</span> para abrirla. Solicitá
+            a un administrador que abra la caja para poder operar.
+          </p>
         </div>
       )}
 
@@ -379,8 +429,8 @@ export default function CajaPage() {
             </div>
           </div>
 
-          {/* Registro de movimientos (RF-052) */}
-          {!showCierre && (
+          {/* Registro de movimientos (RF-052): caja.movimientos o caja.abrir */}
+          {puedeRegistrar && !showCierre && (
             <div className="flex flex-wrap items-end gap-3 border-t border-gray-200 pt-3">
               <div>
                 <label htmlFor="mov-tipo" className="block text-xs text-gray-600 mb-1">
@@ -472,42 +522,33 @@ export default function CajaPage() {
               </button>
               <span className="text-xs text-gray-500">
                 Saldo calculado: {fmtMoney(cajaAbierta.saldoCalculado)} — la diferencia se
-                informa tras el cierre (RF-057)
+                informa tras el cierre
               </span>
             </div>
           )}
 
-          {/* Búsqueda de movimientos (client-side, se aplica también en el
-              detalle del historial; los totales salen del servidor) */}
-          <div className="mt-4 border border-gray-200 rounded-lg p-3">
+          {!showCierre && (
+            /* Búsqueda de movimientos (client-side, se aplica también en el
+               detalle del historial; los totales salen del servidor) */
+            <div className="mt-4 border border-gray-200 rounded-lg p-3">
+            <h3 className="text-sm font-semibold text-gray-700 mb-3">
+              Buscar movimientos
+            </h3>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
                 <label htmlFor="f-mov-tipo" className="block text-xs font-medium text-gray-600 mb-1">
                   Tipo
                 </label>
-                <input
+                <select
                   id="f-mov-tipo"
-                  type="text"
                   value={filtrosMov.tipo}
                   onChange={(e) => setFiltrosMov({ ...filtrosMov, tipo: e.target.value })}
                   onKeyDown={(e) => e.key === "Enter" && handleSearchMov()}
                   className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Ingreso o Egreso"
-                />
-              </div>
-              <div>
-                <label htmlFor="f-mov-desc" className="block text-xs font-medium text-gray-600 mb-1">
-                  Descripción
-                </label>
-                <input
-                  id="f-mov-desc"
-                  type="text"
-                  value={filtrosMov.descripcion}
-                  onChange={(e) => setFiltrosMov({ ...filtrosMov, descripcion: e.target.value })}
-                  onKeyDown={(e) => e.key === "Enter" && handleSearchMov()}
-                  className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Buscar por descripción"
-                />
+                >
+                  <option value="Ingreso">Ingreso</option>
+                  <option value="Egreso">Egreso</option>
+                </select>
               </div>
               <div>
                 <label htmlFor="f-mov-resp" className="block text-xs font-medium text-gray-600 mb-1">
@@ -538,7 +579,8 @@ export default function CajaPage() {
                 Limpiar
               </button>
             </div>
-          </div>
+            </div>
+          )}
 
           {cajaAbierta.movimientos.length > 0 && movimientosAbiertos.length === 0 && (
             <p className="mt-3 text-sm text-gray-600">No hay resultados para la búsqueda.</p>
@@ -554,7 +596,7 @@ export default function CajaPage() {
 
       {/* Detalle del historial (RF-054 / RF-058) */}
       {detalle && (
-        <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
+        <div ref={detalleRef} className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
           <div className="flex items-center justify-between mb-3">
             <h2 className="text-lg font-semibold text-gray-800">
               Caja #{detalle.id} — {fmtFecha(detalle.fechaApertura)}

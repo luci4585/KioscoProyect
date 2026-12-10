@@ -40,14 +40,20 @@ public class IngresoMercaderiaService : IIngresoMercaderiaService
 
     public async Task<IngresoMercaderiaDto> CreateAsync(IngresoMercaderiaCreateDto dto)
     {
-        if (!await _proveedorRepository.ExistsAsync(dto.ProveedorId))
-            throw new EntityNotFoundException(nameof(Proveedor), dto.ProveedorId);
+        var proveedor = await _proveedorRepository.GetByIdAsync(dto.ProveedorId)
+            ?? throw new EntityNotFoundException(nameof(Proveedor), dto.ProveedorId);
+        if (!proveedor.Activo)
+            throw new BusinessRuleException(
+                $"El proveedor '{proveedor.RazonSocial}' está dado de baja y no puede recibir compras nuevas.");
 
         var detalles = new List<DetalleIngresoMercaderia>();
         foreach (var detalleDto in dto.Detalles)
         {
             var producto = await _productoRepository.GetByIdAsync(detalleDto.ProductoId)
                 ?? throw new EntityNotFoundException(nameof(Producto), detalleDto.ProductoId);
+            if (!producto.Activo)
+                throw new BusinessRuleException(
+                    $"El producto '{producto.Nombre}' está dado de baja y no puede comprarse.");
 
             // Relación N:M producto ↔ proveedor: el producto debe corresponder
             // al proveedor de la compra (decisión del responsable). Regla
@@ -77,25 +83,14 @@ public class IngresoMercaderiaService : IIngresoMercaderiaService
             Detalles = detalles
         };
 
-        var created = await _repository.CreateAsync(ingreso);
+        var incrementos = detalles
+            .GroupBy(d => d.ProductoId)
+            .ToDictionary(g => g.Key, g => g.Sum(d => d.Cantidad));
 
-        foreach (var detalle in detalles)
-        {
-            var stock = await _stockRepository.GetByProductoAsync(detalle.ProductoId);
-            if (stock != null)
-            {
-                stock.Cantidad += detalle.Cantidad;
-                await _stockRepository.UpdateAsync(stock);
-            }
-            else
-            {
-                await _stockRepository.CreateAsync(new Stock
-                {
-                    ProductoId = detalle.ProductoId,
-                    Cantidad = detalle.Cantidad
-                });
-            }
-        }
+        // Compra + detalles + stock en una sola transacción. La deuda del
+        // proveedor se calcula después desde las compras vigentes (no se
+        // almacena), por lo que queda coherente automáticamente.
+        var created = await _repository.CrearConStockAsync(ingreso, incrementos);
 
         // Devuelve el ingreso con proveedor y productos resueltos: la respuesta
         // del alta debe tener las mismas descripciones que la consulta por id.

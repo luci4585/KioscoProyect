@@ -20,11 +20,13 @@ public class CajaValidatorTests
     }
 
     [Fact]
-    public void Apertura_MontoCero_EsValido()
+    public void Apertura_MontoCero_EsInvalido()
     {
-        new CajaAperturaValidator().Validate(
-            new CajaAperturaDto { MontoInicial = 0 }).IsValid.Should().BeTrue(
-            "el monto inicial puede ser cero");
+        var result = new CajaAperturaValidator().Validate(
+            new CajaAperturaDto { MontoInicial = 0 });
+
+        result.IsValid.Should().BeFalse("el monto inicial debe permitir cargar el saldo de apertura");
+        result.Errors.Should().Contain(e => e.PropertyName == "MontoInicial");
     }
 
     [Fact]

@@ -17,7 +17,7 @@
 
 ## 1. Objetivo
 
-Definir las funcionalidades que deberá proporcionar el Sistema de Gestión de Kiosco para permitir la administración integral del negocio, incluyendo la gestión de usuarios y autenticación, productos, rubros, stock, clientes, proveedores, compra de mercadería, ventas, caja e informes.
+Definir las funcionalidades que deberá proporcionar el Sistema de Gestión de Kiosco para permitir la administración integral del negocio, incluyendo la gestión de usuarios y autenticación, productos, rubros, stock, proveedores, compra de mercadería, ventas, caja e informes.
 
 El sistema deberá permitir registrar, consultar, modificar y controlar la información de las distintas áreas, automatizar procesos como la actualización de stock y el cálculo de ventas, ingresos, egresos y ganancias, y generar informes diarios e históricos que permitan conocer el estado económico del negocio, incluyendo el monto inicial y final de caja, las ventas realizadas, los costos y las ganancias obtenidas.
 
@@ -218,37 +218,11 @@ El sistema deberá permitir identificar productos cuya cantidad disponible sea i
 
 ---
 
-## 6. Gestión de clientes
+## 6. Gestión de clientes — FUERA DE ALCANCE
 
-### RF-027 — Registro de clientes
-
-El sistema deberá permitir registrar clientes.
-
-Como mínimo:
-
-- Nombre.
-- Apellido.
-- Documento.
-- Teléfono.
-- Correo electrónico.
-- Dirección.
-- Estado.
-
-### RF-028 — Consulta de clientes
-
-El sistema deberá permitir consultar y visualizar los clientes registrados.
-
-### RF-029 — Búsqueda de clientes
-
-El sistema deberá permitir buscar clientes mediante diferentes criterios.
-
-### RF-030 — Modificación de clientes
-
-El sistema deberá permitir modificar los datos de un cliente.
-
-### RF-031 — Baja de clientes
-
-El sistema deberá permitir deshabilitar clientes sin eliminar físicamente su información.
+Los requerimientos RF-027 a RF-031 fueron eliminados por decisión del responsable
+del proyecto. El sistema no registra ni identifica individualmente a los compradores:
+las ventas habituales se realizan sin identificación del cliente.
 
 ---
 
@@ -311,7 +285,6 @@ Cada venta deberá registrar:
 
 - Fecha y hora.
 - Usuario que realizó la venta.
-- Cliente, cuando corresponda.
 - Productos vendidos.
 - Cantidades.
 - Precio unitario.
@@ -342,11 +315,10 @@ Como mínimo:
 - Tarjeta de crédito.
 - Transferencia.
 
-### RF-045 — Asociación de cliente
+### RF-045 — Asociación de cliente — ELIMINADO
 
-El sistema deberá permitir asociar una venta a un cliente registrado.
-
-La asociación podrá ser opcional.
+Requerimiento retirado por decisión del responsable del proyecto. Las ventas no
+se asocian a clientes: no se registra ni se identifica al comprador.
 
 ### RF-046 — Registro del usuario vendedor
 
@@ -433,7 +405,6 @@ El sistema deberá permitir filtrar las ventas por:
 
 - Fecha.
 - Usuario.
-- Cliente.
 - Método de pago.
 
 ### RF-061 — Reporte de stock
@@ -546,8 +517,8 @@ Como mínimo, se deberá prever la posibilidad de exportar:
 ### RF-080 — Filtro de ventas por estado
 
 El sistema deberá permitir filtrar el listado de ventas por estado (vigentes o
-anuladas), combinable con los filtros de fecha, usuario, cliente y método de
-pago (RF-060), sin modificar el histórico de las ventas anuladas.
+anuladas), combinable con los filtros de fecha, usuario y método de pago
+(RF-060), sin modificar el histórico de las ventas anuladas.
 
 ### RF-081 — Cuenta corriente de proveedores
 
@@ -707,7 +678,6 @@ Ejemplos:
 
 ```text
 id_producto
-id_cliente
 id_usuario
 id_venta
 id_proveedor
@@ -1464,7 +1434,6 @@ Ejemplos:
 ```text
 IProductoService
 IVentaService
-IClienteService
 IProveedorService
 ICajaService
 IStockService
@@ -1479,7 +1448,6 @@ Ejemplos:
 IProductoRepository
 IVentaRepository
 IStockRepository
-IClienteRepository
 IProveedorRepository
 ICajaRepository
 IAuthenticationService
@@ -1722,7 +1690,6 @@ Rol
 Permiso
 Rubro
 Producto
-Cliente
 Proveedor
 Stock
 Venta
@@ -1951,7 +1918,6 @@ Definir:
 - Permisos.
 - Rubros.
 - Productos.
-- Clientes.
 - Proveedores.
 - Stock.
 - Ventas.
@@ -2091,15 +2057,14 @@ Validar las operaciones principales y sus relaciones.
 
 ---
 
-## 33.7 Etapa 6 — Clientes y proveedores
+## 33.7 Etapa 6 — Proveedores
 
 ### Objetivo
 
-Implementar la gestión de terceros.
+Implementar la gestión de proveedores.
 
 ### Actividades
 
-- CRUD de clientes.
 - CRUD de proveedores.
 - Búsquedas.
 - Baja lógica.
@@ -2168,7 +2133,6 @@ Implementar el proceso principal de comercialización.
 - Subtotales.
 - Total.
 - Método de pago.
-- Cliente.
 - Usuario vendedor.
 - Descuento automático de stock.
 - Consulta.
@@ -2184,7 +2148,6 @@ Validar:
 - Persistencia.
 - Stock.
 - Caja.
-- Cliente.
 - Usuario.
 - Anulación.
 
@@ -2317,8 +2280,6 @@ Verificar stock
 
 ```text
 Abrir caja
-↓
-Seleccionar cliente
 ↓
 Agregar productos
 ↓
@@ -2479,7 +2440,7 @@ RUBROS
      ↓
 PRODUCTOS
      ↓
-CLIENTES / PROVEEDORES
+PROVEEDORES
      ↓
 STOCK
      ↓

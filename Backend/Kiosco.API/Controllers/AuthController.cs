@@ -46,13 +46,20 @@ public class AuthController : ControllerBase
             return StatusCode(StatusCodes.Status403Forbidden,
                 new { message = "El usuario se encuentra deshabilitado." });
 
+        // Códigos de permiso del rol activo: el frontend los usa para mostrar
+        // sólo las acciones que este usuario puede ejecutar (visibilidad =
+        // autorización real del backend, no una copia de la matriz de roles).
+        var permisos = await _usuarioService.GetPermisosByFirebaseUidAsync(firebaseUid)
+            ?? Array.Empty<string>();
+
         return Ok(new AuthMeResponse
         {
             Id = usuario.Id,
             Nombre = usuario.Nombre,
             Apellido = usuario.Apellido,
             Email = usuario.Email,
-            RolNombre = usuario.RolNombre
+            RolNombre = usuario.RolNombre,
+            Permisos = permisos.ToList()
         });
     }
 }
@@ -64,4 +71,7 @@ public class AuthMeResponse
     public string Apellido { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
     public string RolNombre { get; set; } = string.Empty;
+
+    /// <summary>Códigos de permiso activos del rol (p. ej. "ventas.anular").</summary>
+    public List<string> Permisos { get; set; } = new();
 }

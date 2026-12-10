@@ -19,7 +19,11 @@ export function Header({ user }: { user: AuthUser | null }) {
             <>
               <div className="text-right">
                 <p className="text-sm font-medium text-gray-800">
-                  {user.nombre} {user.apellido}
+                  {user.nombre?.trim()}
+                  {user.apellido &&
+                  user.apellido.trim().toLowerCase() !== user.nombre?.trim().toLowerCase()
+                    ? ` ${user.apellido.trim()}`
+                    : ""}
                 </p>
                 <p className="text-xs text-gray-500">{user.rolNombre}</p>
               </div>

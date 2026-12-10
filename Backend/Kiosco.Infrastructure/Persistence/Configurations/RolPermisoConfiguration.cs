@@ -12,14 +12,16 @@ public class RolPermisoConfiguration : IEntityTypeConfiguration<RolPermiso>
 
         builder.HasOne(rp => rp.Rol)
             .WithMany(r => r.RolPermisos)
-            .HasForeignKey(rp => rp.RolId);
+            .HasForeignKey(rp => rp.RolId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne(rp => rp.Permiso)
             .WithMany(p => p.RolPermisos)
-            .HasForeignKey(rp => rp.PermisoId);
+            .HasForeignKey(rp => rp.PermisoId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         // Administrador: todos los permisos
-        var adminPermisos = Enumerable.Range(1, 18)
+        var adminPermisos = Enumerable.Range(1, 18).Where(p => p != 17)
             .Select(p => new RolPermiso { RolId = 1, PermisoId = p })
             .ToList();
 
@@ -39,7 +41,6 @@ public class RolPermisoConfiguration : IEntityTypeConfiguration<RolPermiso>
             new() { RolId = 2, PermisoId = 14 }, // informes.exportar
             new() { RolId = 2, PermisoId = 15 }, // stock.gestionar
             new() { RolId = 2, PermisoId = 16 }, // proveedores.gestionar
-            new() { RolId = 2, PermisoId = 17 }, // clientes.gestionar
             new() { RolId = 2, PermisoId = 18 }, // rubros.gestionar
         };
 

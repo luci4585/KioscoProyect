@@ -13,13 +13,16 @@ namespace Kiosco.API.Controllers;
 public class StockController : ControllerBase
 {
     private readonly IStockService _stockService;
+    private readonly IUsuarioService _usuarioService;
     private readonly IValidator<StockMovimientoDto> _movimientoValidator;
 
     public StockController(
         IStockService stockService,
+        IUsuarioService usuarioService,
         IValidator<StockMovimientoDto> movimientoValidator)
     {
         _stockService = stockService;
+        _usuarioService = usuarioService;
         _movimientoValidator = movimientoValidator;
     }
 
@@ -50,6 +53,16 @@ public class StockController : ControllerBase
         return Ok(stock);
     }
 
+    /// <summary>
+    /// Historial de movimientos de stock de un producto (consulta): compras,
+    /// ventas, anulaciones, ajustes y apertura, con su referencia de origen.
+    /// </summary>
+    [HttpGet("producto/{productoId:int}/movimientos")]
+    public async Task<ActionResult<IEnumerable<MovimientoStockDto>>> GetMovimientos(int productoId)
+    {
+        return Ok(await _stockService.GetMovimientosAsync(productoId));
+    }
+
     // Movimientos: requieren el permiso "stock.gestionar" (RF-007, RNF-034).
     // Solo lo poseen Administrador y Operador Administrativo (semillas de RolPermisoConfiguration).
 
@@ -62,7 +75,8 @@ public class StockController : ControllerBase
         if (!validation.IsValid)
             return ValidationProblem(new ValidationProblemDetails(ToErrorDictionary(validation)));
 
-        return Ok(await _stockService.IngresarAsync(dto.ProductoId, dto.Cantidad));
+        var usuario = await ResolveUsuarioAsync();
+        return Ok(await _stockService.IngresarAsync(dto.ProductoId, dto.Cantidad, usuario?.Id));
     }
 
     /// <summary>
@@ -77,7 +91,19 @@ public class StockController : ControllerBase
         if (!validation.IsValid)
             return ValidationProblem(new ValidationProblemDetails(ToErrorDictionary(validation)));
 
-        return Ok(await _stockService.EgresarAsync(dto.ProductoId, dto.Cantidad));
+        var usuario = await ResolveUsuarioAsync();
+        return Ok(await _stockService.EgresarAsync(dto.ProductoId, dto.Cantidad, usuario?.Id));
+    }
+
+    private async Task<UsuarioDto?> ResolveUsuarioAsync()
+    {
+        // Mismo patrón que ProductosController: sin HttpContext (pruebas de
+        // controller) no hay claims y se devuelve null sin lanzar.
+        var firebaseUid = ControllerContext?.HttpContext?.User?
+            .FindFirst("firebase_uid")?.Value;
+        return string.IsNullOrEmpty(firebaseUid)
+            ? null
+            : await _usuarioService.GetByFirebaseUidAsync(firebaseUid);
     }
 
     private static Dictionary<string, string[]> ToErrorDictionary(FluentValidation.Results.ValidationResult validation)

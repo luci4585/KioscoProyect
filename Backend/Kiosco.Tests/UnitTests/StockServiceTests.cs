@@ -76,6 +76,22 @@ public class StockServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GetAllAsync_ExcluyeStockDeProductoInactivo()
+    {
+        await SeedStockAsync(codigo: "ST-ACT", nombre: "Producto Activo", cantidad: 7);
+        await SeedStockAsync(codigo: "ST-INA", nombre: "Producto Inactivo", cantidad: 9);
+        var inactivo = await _context.Productos.FirstAsync(p => p.Codigo == "ST-INA");
+        inactivo.Activo = false;
+        await _context.SaveChangesAsync();
+
+        var resultados = (await _service.GetAllAsync()).ToList();
+
+        resultados.Should().ContainSingle(
+            "los productos de prueba dados de baja no se ofrecen para nuevas operaciones");
+        resultados[0].ProductoNombre.Should().Be("Producto Activo");
+    }
+
+    [Fact]
     public async Task GetByProductoAsync_DevuelveElStock()
     {
         var stock = await SeedStockAsync(cantidad: 5);
@@ -160,6 +176,36 @@ public class StockServiceTests : IDisposable
         await act.Should().ThrowAsync<EntityNotFoundException>();
     }
 
+    [Fact]
+    public async Task IngresarAsync_ProductoInactivo_LanzaBusinessRule()
+    {
+        var stock = await SeedStockAsync(cantidad: 5);
+        var producto = await _context.Productos.FindAsync(stock.ProductoId);
+        producto!.Activo = false;
+        await _context.SaveChangesAsync();
+
+        var act = () => _service.IngresarAsync(stock.ProductoId, 3);
+
+        await act.Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*dado de baja*");
+        (await _context.Stocks.FindAsync(stock.Id))!.Cantidad.Should().Be(5);
+    }
+
+    [Fact]
+    public async Task EgresarAsync_ProductoInactivo_LanzaBusinessRule()
+    {
+        var stock = await SeedStockAsync(cantidad: 5);
+        var producto = await _context.Productos.FindAsync(stock.ProductoId);
+        producto!.Activo = false;
+        await _context.SaveChangesAsync();
+
+        var act = () => _service.EgresarAsync(stock.ProductoId, 3);
+
+        await act.Should().ThrowAsync<BusinessRuleException>()
+            .WithMessage("*dado de baja*");
+        (await _context.Stocks.FindAsync(stock.Id))!.Cantidad.Should().Be(5);
+    }
+
     // ── RF-026: identificación de stock bajo ────────────────────────────────
 
     [Fact]
@@ -179,5 +225,66 @@ public class StockServiceTests : IDisposable
         alertas.Should().Contain(s => s.ProductoCodigo == "BAJO");
         alertas.Should().NotContain(s => s.ProductoCodigo == "SANO");
         alertas.Should().OnlyContain(s => s.StockBajo);
+    }
+
+    // ── Historial de movimientos de stock ────────────────────────────────────
+
+    [Fact]
+    public async Task IngresarAsync_DejaElAjusteEnElHistorial()
+    {
+        var stock = await SeedStockAsync(cantidad: 10);
+
+        await _service.IngresarAsync(stock.ProductoId, 5);
+
+        var movimientos = (await _service.GetMovimientosAsync(stock.ProductoId)).ToList();
+        movimientos.Should().ContainSingle();
+        movimientos[0].TipoMovimiento.Should().Be("Ingreso");
+        movimientos[0].Cantidad.Should().Be(5);
+        movimientos[0].Origen.Should().Be("Ajuste");
+        movimientos[0].OrigenId.Should().BeNull("el ajuste manual no tiene registro de origen");
+        (await _service.GetByProductoAsync(stock.ProductoId))!.Cantidad.Should().Be(15);
+    }
+
+    [Fact]
+    public async Task EgresarAsync_DejaElAjusteEnElHistorialConElResponsable()
+    {
+        var stock = await SeedStockAsync(cantidad: 10);
+        var rol = new Rol { Nombre = $"Rol {Guid.NewGuid():N}"[..14], Descripcion = "t" };
+        _context.Roles.Add(rol);
+        await _context.SaveChangesAsync();
+        var usuario = new Usuario
+        {
+            Nombre = "Ana",
+            Apellido = "Operadora",
+            NombreUsuario = $"ana{Guid.NewGuid():N}"[..10],
+            Email = $"ana-{Guid.NewGuid():N}@test.local",
+            FirebaseUid = $"uid-{Guid.NewGuid():N}",
+            RolId = rol.Id
+        };
+        _context.Usuarios.Add(usuario);
+        await _context.SaveChangesAsync();
+
+        await _service.EgresarAsync(stock.ProductoId, 3, usuario.Id);
+
+        var movimientos = (await _service.GetMovimientosAsync(stock.ProductoId)).ToList();
+        movimientos.Should().ContainSingle();
+        movimientos[0].TipoMovimiento.Should().Be("Egreso");
+        movimientos[0].Cantidad.Should().Be(3);
+        movimientos[0].Origen.Should().Be("Ajuste");
+        movimientos[0].UsuarioNombre.Should().Be("Ana Operadora",
+            "el responsable queda registrado cuando el flujo lo conoce");
+        (await _service.GetByProductoAsync(stock.ProductoId))!.Cantidad.Should().Be(7);
+    }
+
+    [Fact]
+    public async Task EgresarAsync_StockInsuficiente_NoDejaMovimiento()
+    {
+        var stock = await SeedStockAsync(cantidad: 2);
+
+        var act = () => _service.EgresarAsync(stock.ProductoId, 5);
+
+        await act.Should().ThrowAsync<BusinessRuleException>();
+        (await _service.GetMovimientosAsync(stock.ProductoId))
+            .Should().BeEmpty("sin cambio de cantidad no hay historial");
     }
 }

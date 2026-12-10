@@ -398,4 +398,39 @@ public class ProductoServiceTests : IDisposable
                 "al actualizar se reemplaza la colección completa (se quita A y se pone B)");
         enDb.ProductoProveedores.Single().PrecioCompra.Should().Be(123m);
     }
+
+    [Fact]
+    public async Task UpdateAsync_SinColeccionDeProveedores_ConservaRelaciones()
+    {
+        var producto = await SeedProductoAsync(codigo: "UP-CONS");
+        var proveedor = await SeedProveedorAsync("Distribuidora Conservada");
+
+        var entidad = await _context.Productos
+            .Include(p => p.ProductoProveedores)
+            .FirstAsync(p => p.Id == producto.Id);
+        entidad.ProductoProveedores.Add(new ProductoProveedor
+        {
+            ProveedoresId = proveedor,
+            PrecioCompra = 456m
+        });
+        await _context.SaveChangesAsync();
+
+        // La petición NO envía la colección: no es una orden de borrar.
+        await _service.UpdateAsync(producto.Id, new ProductoUpdateDto
+        {
+            Nombre = producto.Nombre,
+            Codigo = producto.Codigo,
+            RubroId = producto.RubroId,
+            PrecioVenta = producto.PrecioVenta,
+            Costo = producto.Costo,
+            StockMinimo = producto.StockMinimo
+        });
+
+        var enDb = await _context.Productos
+            .Include(p => p.ProductoProveedores)
+            .FirstAsync(p => p.Id == producto.Id);
+        enDb.ProductoProveedores.Should().ContainSingle();
+        enDb.ProductoProveedores.Single().ProveedoresId.Should().Be(proveedor);
+        enDb.ProductoProveedores.Single().PrecioCompra.Should().Be(456m);
+    }
 }

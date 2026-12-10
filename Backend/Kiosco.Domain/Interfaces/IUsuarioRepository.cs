@@ -28,4 +28,7 @@ public interface IUsuarioRepository : IGenericRepository<Usuario>
     /// cargados, sin filtrar por estado. El llamador valida el estado (RF-005/RF-007).
     /// </summary>
     Task<Usuario?> GetWithPermissionsAsync(string firebaseUid);
+
+    /// <summary>Todos los usuarios (activos y dados de baja) con su rol, para la pantalla de administración.</summary>
+    Task<IEnumerable<Usuario>> GetAllIncludingInactiveAsync();
 }

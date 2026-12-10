@@ -40,11 +40,10 @@ public class InformesController : ControllerBase
         [FromQuery] DateTime? desde,
         [FromQuery] DateTime? hasta,
         [FromQuery] int? usuarioId,
-        [FromQuery] int? clienteId,
         [FromQuery] string? metodoPago)
     {
         var h = hasta ?? DateTime.Today;
-        return Ok(await _informeService.GetVentasPeriodoAsync(desde ?? h, h, usuarioId, clienteId, metodoPago));
+        return Ok(await _informeService.GetVentasPeriodoAsync(desde ?? h, h, usuarioId, metodoPago));
     }
 
     /// <summary>Ganancia del período (RF-066, fórmula RF-065).</summary>

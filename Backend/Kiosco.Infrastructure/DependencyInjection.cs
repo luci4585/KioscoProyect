@@ -23,7 +23,6 @@ public static class DependencyInjection
         services.AddScoped<IExcelExportService, ExcelExportAdapter>();
         services.AddScoped<IRubroRepository, RubroRepository>();
         services.AddScoped<IProductoRepository, ProductoRepository>();
-        services.AddScoped<IClienteRepository, ClienteRepository>();
         services.AddScoped<IProveedorRepository, ProveedorRepository>();
         services.AddScoped<IStockRepository, StockRepository>();
         services.AddScoped<IVentaRepository, VentaRepository>();

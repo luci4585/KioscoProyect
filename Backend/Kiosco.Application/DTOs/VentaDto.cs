@@ -6,8 +6,6 @@ public class VentaDto
     public DateTime Fecha { get; set; }
     public int UsuarioId { get; set; }
     public string UsuarioNombre { get; set; } = string.Empty;
-    public int? ClienteId { get; set; }
-    public string? ClienteNombre { get; set; }
     public decimal Total { get; set; }
     public string MetodoPago { get; set; } = string.Empty;
     public bool Anulada { get; set; }
@@ -16,7 +14,6 @@ public class VentaDto
 
 public class VentaCreateDto
 {
-    public int? ClienteId { get; set; }
     public string MetodoPago { get; set; } = string.Empty;
     public List<DetalleVentaCreateDto> Detalles { get; set; } = new();
 }

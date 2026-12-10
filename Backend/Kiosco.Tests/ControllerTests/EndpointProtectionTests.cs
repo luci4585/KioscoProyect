@@ -99,6 +99,11 @@ public class EndpointProtectionTests
         GetAction(nameof(UsuariosController), nameof(UsuariosController.UpdateRolUsuario))!
             .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
             .Should().Be("roles.gestionar");
+
+        // Alta administrativa desde Firebase → usuarios.gestionar (servidor, no sólo UI).
+        GetAction(nameof(UsuariosController), nameof(UsuariosController.CreateFromFirebase))!
+            .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
+            .Should().Be("usuarios.gestionar");
     }
 
     [Fact]
@@ -125,36 +130,6 @@ public class EndpointProtectionTests
         GetAction(nameof(ProductosController), nameof(ProductosController.DeleteProducto))!
             .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
             .Should().Be("productos.eliminar");
-    }
-
-    [Fact]
-    public void Clientes_Endpoints_SiguenElPatronDePermisos()
-    {
-        // Consultas → solo autenticación (RF-028, RF-029).
-        GetAction(nameof(ClientesController), nameof(ClientesController.GetClientes))!
-            .GetCustomAttribute<RequirePermissionAttribute>()
-            .Should().BeNull("la consulta de clientes es accesible a todo usuario interno autenticado");
-
-        GetAction(nameof(ClientesController), nameof(ClientesController.Search))!
-            .GetCustomAttribute<RequirePermissionAttribute>()
-            .Should().BeNull();
-
-        GetAction(nameof(ClientesController), nameof(ClientesController.GetCliente))!
-            .GetCustomAttribute<RequirePermissionAttribute>()
-            .Should().BeNull();
-
-        // Escritura → clientes.gestionar (RF-027, RF-030, RF-031, RNF-034).
-        GetAction(nameof(ClientesController), nameof(ClientesController.CreateCliente))!
-            .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
-            .Should().Be("clientes.gestionar");
-
-        GetAction(nameof(ClientesController), nameof(ClientesController.UpdateCliente))!
-            .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
-            .Should().Be("clientes.gestionar");
-
-        GetAction(nameof(ClientesController), nameof(ClientesController.DeleteCliente))!
-            .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
-            .Should().Be("clientes.gestionar");
     }
 
     [Fact]
@@ -225,16 +200,17 @@ public class EndpointProtectionTests
             .GetCustomAttribute<RequirePermissionAttribute>()
             .Should().BeNull();
 
-        // Escritura → stock.gestionar (RF-038: el ingreso es un movimiento de stock).
+        // Escritura → productos.consultar: permiso existente que tienen
+        // Administrador, Operador y Empleado, para que el Empleado pueda comprar
+        // sin recibir stock.gestionar (que sigue protegiendo los movimientos
+        // manuales de stock). Sin permisos nuevos ni migración.
         GetAction(nameof(IngresosMercaderiaController), nameof(IngresosMercaderiaController.CreateIngreso))!
             .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
-            .Should().Be("stock.gestionar");
+            .Should().Be("productos.consultar");
 
-        // Anulación (Etapa 5): revierte stock → también es un movimiento de
-        // stock y reutiliza el permiso existente (sin permisos nuevos).
         GetAction(nameof(IngresosMercaderiaController), nameof(IngresosMercaderiaController.AnularIngreso))!
             .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
-            .Should().Be("stock.gestionar");
+            .Should().Be("productos.consultar");
     }
 
     [Fact]
@@ -256,6 +232,12 @@ public class EndpointProtectionTests
 
         // Anulación → ventas.anular (RF-050).
         GetAction(nameof(VentasController), nameof(VentasController.AnularVenta))!
+            .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
+            .Should().Be("ventas.anular");
+
+        // Reactivación → mismo permiso que la anulación (gestión de estas
+        // operaciones); no se otorga ninguno nuevo.
+        GetAction(nameof(VentasController), nameof(VentasController.ReactivarVenta))!
             .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
             .Should().Be("ventas.anular");
     }
@@ -281,13 +263,20 @@ public class EndpointProtectionTests
             .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
             .Should().Be("caja.abrir");
 
+        // El cierre YA no usa un permiso único: puede cerrar quien tenga
+        // caja.cerrar O caja.abrir (Administrador y Operador por el primero;
+        // Empleado por el segundo). La comprobación es en el action.
         GetAction(nameof(CajasController), nameof(CajasController.CerrarCaja))!
-            .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
-            .Should().Be("caja.cerrar");
+            .GetCustomAttribute<RequirePermissionAttribute>()
+            .Should().BeNull("el cierre acepta caja.cerrar o caja.abrir");
 
+        // Los movimientos YA no usan un permiso único: puede registrar quien
+        // tenga caja.movimientos O caja.abrir (Administrador y Operador por el
+        // primero; Empleado por el segundo). La comprobación es en el action,
+        // igual que en el cierre.
         GetAction(nameof(CajasController), nameof(CajasController.RegistrarMovimiento))!
-            .GetCustomAttribute<RequirePermissionAttribute>()?.Codigo
-            .Should().Be("caja.movimientos");
+            .GetCustomAttribute<RequirePermissionAttribute>()
+            .Should().BeNull("los movimientos aceptan caja.movimientos o caja.abrir");
     }
 
     [Fact]

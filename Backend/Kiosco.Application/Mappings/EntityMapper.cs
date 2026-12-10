@@ -35,18 +35,6 @@ public static class EntityMapper
             .ToList() ?? new List<ProveedorPrecioDto>()
     };
 
-    public static ClienteDto ToDto(this Cliente entity) => new()
-    {
-        Id = entity.Id,
-        Nombre = entity.Nombre,
-        Apellido = entity.Apellido,
-        Documento = entity.Documento,
-        Telefono = entity.Telefono,
-        Email = entity.Email,
-        Direccion = entity.Direccion,
-        Activo = entity.Activo
-    };
-
     public static ProveedorDto ToDto(this Proveedor entity) => new()
     {
         Id = entity.Id,
@@ -75,8 +63,6 @@ public static class EntityMapper
         Fecha = entity.Fecha,
         UsuarioId = entity.UsuarioId,
         UsuarioNombre = entity.Usuario != null ? $"{entity.Usuario.Nombre} {entity.Usuario.Apellido}" : string.Empty,
-        ClienteId = entity.ClienteId,
-        ClienteNombre = entity.Cliente != null ? $"{entity.Cliente.Nombre} {entity.Cliente.Apellido}" : null,
         Total = entity.Total,
         MetodoPago = entity.MetodoPago,
         Anulada = entity.Anulada,
@@ -104,11 +90,11 @@ public static class EntityMapper
         Abierta = entity.Abierta,
         UsuarioAperturaNombre = entity.UsuarioApertura != null ? $"{entity.UsuarioApertura.Nombre} {entity.UsuarioApertura.Apellido}" : string.Empty,
         UsuarioCierreNombre = entity.UsuarioCierre != null ? $"{entity.UsuarioCierre.Nombre} {entity.UsuarioCierre.Apellido}" : null,
-        TotalIngresos = entity.Movimientos?.Where(m => m.TipoMovimiento == "Ingreso").Sum(m => m.Monto) ?? 0,
-        TotalEgresos = entity.Movimientos?.Where(m => m.TipoMovimiento == "Egreso").Sum(m => m.Monto) ?? 0,
+        TotalIngresos = entity.Movimientos?.Where(m => m.Activo && m.TipoMovimiento == "Ingreso").Sum(m => m.Monto) ?? 0,
+        TotalEgresos = entity.Movimientos?.Where(m => m.Activo && m.TipoMovimiento == "Egreso").Sum(m => m.Monto) ?? 0,
         SaldoCalculado = (entity.MontoInicial
-            + (entity.Movimientos?.Where(m => m.TipoMovimiento == "Ingreso").Sum(m => m.Monto) ?? 0)
-            - (entity.Movimientos?.Where(m => m.TipoMovimiento == "Egreso").Sum(m => m.Monto) ?? 0)),
+            + (entity.Movimientos?.Where(m => m.Activo && m.TipoMovimiento == "Ingreso").Sum(m => m.Monto) ?? 0)
+            - (entity.Movimientos?.Where(m => m.Activo && m.TipoMovimiento == "Egreso").Sum(m => m.Monto) ?? 0)),
         Movimientos = entity.Movimientos?.Select(m => m.ToDto()).ToList() ?? new List<MovimientoCajaDto>()
     };
 

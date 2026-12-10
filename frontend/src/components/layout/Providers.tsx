@@ -39,9 +39,15 @@ function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-full">
       <Sidebar />
-      <div className="flex flex-1 flex-col">
+      {/* min-w-0: permite que la columna se reduzca por debajo del ancho
+          mínimo de su contenido (evita el desborde horizontal de la página). */}
+      <div className="flex flex-1 flex-col min-w-0">
         <Header user={user} />
-        <main className="flex-1 overflow-y-auto p-6">{children}</main>
+        <main
+          className={`flex-1 overflow-y-auto p-6 ${pathname === "/" ? "bg-[#5f89c5]" : "bg-[#a5d4ff]"}`}
+        >
+          {children}
+        </main>
       </div>
     </div>
   );

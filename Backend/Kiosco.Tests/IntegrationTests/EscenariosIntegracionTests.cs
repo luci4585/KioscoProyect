@@ -425,26 +425,15 @@ public class EscenariosIntegracionTests : IDisposable
         caja.Abierta.Should().BeTrue();
         caja.MontoInicial.Should().Be(1000);
 
-        // Seleccionar cliente (RF-045)
-        var clienteService = new ClienteService(new ClienteRepository(_context));
-        var cliente = await clienteService.CreateAsync(new ClienteCreateDto
-        {
-            Nombre = "Cliente",
-            Apellido = "Escenario 3",
-            Documento = "30555666"
-        });
-
         // Confirmar venta con productos (RF-040 a RF-043)
         var ventaService = new VentaService(
             new VentaRepository(_context),
             new ProductoRepository(_context),
             new StockRepository(_context),
-            new ClienteRepository(_context),
             new CajaRepository(_context),
             new MovimientoCajaRepository(_context));
         var venta = await ventaService.CreateAsync(new VentaCreateDto
         {
-            ClienteId = cliente.Id,
             MetodoPago = "Efectivo",
             Detalles = new List<DetalleVentaCreateDto>
             {
@@ -453,7 +442,6 @@ public class EscenariosIntegracionTests : IDisposable
         }, usuarioId);
 
         venta.Total.Should().Be(200, "2 × 100");
-        venta.ClienteNombre.Should().Be("Cliente Escenario 3");
         venta.UsuarioNombre.Should().NotBeNullOrWhiteSpace("RF-046: vendedor registrado");
 
         // Actualizar stock (RF-047)
@@ -503,7 +491,6 @@ public class EscenariosIntegracionTests : IDisposable
             new VentaRepository(_context),
             new ProductoRepository(_context),
             new StockRepository(_context),
-            new ClienteRepository(_context),
             new CajaRepository(_context),
             new MovimientoCajaRepository(_context));
         await ventaService.CreateAsync(new VentaCreateDto

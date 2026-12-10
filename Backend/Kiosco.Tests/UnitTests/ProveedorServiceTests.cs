@@ -89,6 +89,46 @@ public class ProveedorServiceTests : IDisposable
             "RF-077: no deben existir dos proveedores con el mismo CUIT");
     }
 
+    [Fact]
+    public async Task CreateAsync_CuitDuplicadoDeProveedorDadoDeBaja_LanzaBusinessRule()
+    {
+        // La unicidad aplica también a las bajas: si no, reactivar el original
+        // dejaba dos filas con el mismo CUIT y la cuenta corriente partida.
+        await SeedProveedorAsync(cuit: "30123456789", activo: false);
+
+        var act = () => _service.CreateAsync(new ProveedorCreateDto
+        {
+            RazonSocial = "Duplicado Tras Baja",
+            Cuit = "30123456789"
+        });
+
+        await act.Should().ThrowAsync<BusinessRuleException>(
+            "el CUIT de un proveedor dado de baja no puede reutilizarse");
+    }
+
+    [Fact]
+    public async Task CreateAsync_CuitConGuiones_SeNormalizaYColisionaConElMismo()
+    {
+        await _service.CreateAsync(new ProveedorCreateDto
+        {
+            RazonSocial = "Con Guiones",
+            Cuit = "30-71122-3344"
+        });
+
+        var guardado = await _context.Proveedores.SingleAsync();
+        guardado.Cuit.Should().Be("30711223344",
+            "el CUIT se persiste normalizado, sólo dígitos");
+
+        var act = () => _service.CreateAsync(new ProveedorCreateDto
+        {
+            RazonSocial = "Mismo Cuit Sin Guiones",
+            Cuit = "30711223344"
+        });
+
+        await act.Should().ThrowAsync<BusinessRuleException>(
+            "el mismo CUIT con distinto formato no crea un segundo proveedor");
+    }
+
     // ── RF-033: consulta ────────────────────────────────────────────────────
 
     [Fact]
@@ -145,6 +185,60 @@ public class ProveedorServiceTests : IDisposable
 
         (await _service.SearchAsync("Baja", null)).Should().BeEmpty(
             "la búsqueda no debe devolver proveedores dados de baja");
+    }
+
+    [Fact]
+    public async Task SearchAsync_ProveedorDadoDeBaja_MuestraSuSaldoReal()
+    {
+        // Antes el resumen se armaba con el listado de activos: el proveedor de
+        // baja aparecía con saldo 0 / "Sin movimientos" aunque debiera.
+        var proveedor = await SeedProveedorAsync(
+            razonSocial: "Baja Con Deuda", cuit: "30888000888", activo: false);
+
+        var rubro = new Rubro { Nombre = $"Rubro {Guid.NewGuid():N}"[..14], Descripcion = "t" };
+        _context.Rubros.Add(rubro);
+        await _context.SaveChangesAsync();
+
+        var producto = new Producto
+        {
+            Nombre = "Producto Deuda",
+            Codigo = $"DB-{Guid.NewGuid():N}"[..9],
+            RubroId = rubro.Id,
+            PrecioVenta = 120,
+            Costo = 100,
+            StockMinimo = 1
+        };
+        _context.Productos.Add(producto);
+        await _context.SaveChangesAsync();
+
+        _context.IngresosMercaderia.Add(new IngresoMercaderia
+        {
+            Fecha = DateTime.UtcNow,
+            ProveedorId = proveedor.Id,
+            Detalles = new List<DetalleIngresoMercaderia>
+            {
+                new() { ProductoId = producto.Id, Cantidad = 2, CostoUnitario = 100 }
+            }
+        });
+        await _context.SaveChangesAsync();
+
+        // Servicio con corte de seguimiento definido (sin corte, todo es
+        // histórico y el saldo confirmado es 0 por diseño — modo conservador).
+        var service = new ProveedorService(
+            new ProveedorRepository(_context),
+            new PagoProveedorService(
+                new PagoProveedorRepository(_context),
+                new ProveedorRepository(_context),
+                new IngresoMercaderiaRepository(_context),
+                new CajaRepository(_context),
+                new CuentaCorrienteOptions { FechaInicioSeguimiento = "2020-01-01" }));
+
+        var resultados = (await service.SearchAsync(null, null, false)).ToList();
+
+        resultados.Should().ContainSingle();
+        resultados[0].SaldoPendiente.Should().Be(200m,
+            "la deuda del proveedor dado de baja se conserva y se muestra");
+        resultados[0].EstadoCuenta.Should().Be(CuentaCorrienteEstados.ConDeuda);
     }
 
     // ── RF-034: modificación ────────────────────────────────────────────────

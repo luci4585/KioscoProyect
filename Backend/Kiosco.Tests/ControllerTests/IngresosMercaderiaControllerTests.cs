@@ -1,14 +1,18 @@
+using System.Security.Claims;
 using FluentAssertions;
 using Kiosco.API.Controllers;
 using Kiosco.Application.DTOs;
+using Kiosco.Application.Interfaces;
 using Kiosco.Application.Services;
 using Kiosco.Application.Validators;
 using Kiosco.Domain.Entities;
 using Kiosco.Domain.Exceptions;
 using Kiosco.Infrastructure.Persistence.Context;
 using Kiosco.Infrastructure.Persistence.Repositories;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Moq;
 
 namespace Kiosco.Tests.ControllerTests;
 
@@ -20,6 +24,7 @@ public class IngresosMercaderiaControllerTests : IDisposable
 {
     private readonly KioscoDbContext _context;
     private readonly IngresosMercaderiaController _controller;
+    private readonly Mock<IUsuarioService> _usuarios = new();
 
     public IngresosMercaderiaControllerTests()
     {
@@ -35,7 +40,19 @@ public class IngresosMercaderiaControllerTests : IDisposable
                 new ProductoRepository(_context),
                 new StockRepository(_context)),
             new IngresoMercaderiaCreateValidator(),
-            new AnularIngresoValidator());
+            new AnularIngresoValidator(),
+            _usuarios.Object);
+
+        _usuarios.Setup(s => s.GetByFirebaseUidAsync(It.IsAny<string>()))
+            .ReturnsAsync(new UsuarioDto { Id = 1, Activo = true, RolNombre = "Administrador" });
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    new[] { new Claim("firebase_uid", "uid-admin-ingresos") }))
+            }
+        };
     }
 
     public void Dispose() => _context.Dispose();
@@ -372,5 +389,30 @@ public class IngresosMercaderiaControllerTests : IDisposable
     {
         var act = () => _controller.AnularIngreso(9999, new AnularIngresoDto());
         await act.Should().ThrowAsync<EntityNotFoundException>();
+    }
+
+    [Fact]
+    public async Task AnularIngreso_Empleado_DenegadoEnBackend()
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var productoId = await SeedProductoAsync(stockCantidad: 0, proveedorId: proveedorId);
+        var creado = await _controller.CreateIngreso(new IngresoMercaderiaCreateDto
+        {
+            ProveedorId = proveedorId,
+            Detalles = new List<DetalleIngresoMercaderiaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 5, CostoUnitario = 10m }
+            }
+        });
+        var id = ((IngresoMercaderiaDto)((CreatedAtActionResult)creado.Result!).Value!).Id;
+
+        _usuarios.Setup(s => s.GetByFirebaseUidAsync(It.IsAny<string>()))
+            .ReturnsAsync(new UsuarioDto { Id = 2, Activo = true, RolNombre = "Empleado" });
+
+        var result = await _controller.AnularIngreso(id, new AnularIngresoDto { Motivo = "Prueba" });
+
+        result.Result.Should().BeOfType<ForbidResult>("sólo Administrador puede anular compras");
+        (await _context.IngresosMercaderia.SingleAsync(i => i.Id == id)).Anulada.Should().BeFalse();
+        (await _context.Stocks.SingleAsync(s => s.ProductoId == productoId)).Cantidad.Should().Be(5);
     }
 }

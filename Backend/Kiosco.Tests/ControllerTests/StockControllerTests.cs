@@ -30,6 +30,7 @@ public class StockControllerTests : IDisposable
         _context = new KioscoDbContext(options);
         _controller = new StockController(
             new StockService(new StockRepository(_context), new ProductoRepository(_context)),
+            new UsuarioService(new UsuarioRepository(_context), new RolRepository(_context)),
             new StockMovimientoValidator());
     }
 

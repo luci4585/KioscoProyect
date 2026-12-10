@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useAuth } from "@/lib/AuthProvider";
 import { api } from "@/services/api";
 import { Rubro } from "@/types";
 
@@ -19,6 +20,9 @@ const emptyForm: RubroFormData = { nombre: "", descripcion: "" };
 const emptyFiltros: FiltrosRubros = { nombre: "", descripcion: "" };
 
 export default function RubrosPage() {
+  const { tienePermiso } = useAuth();
+  // Escrituras de rubros: permiso granular (misma regla que el backend).
+  const puedeGestionar = tienePermiso("rubros.gestionar");
   const [rubros, setRubros] = useState<Rubro[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -169,13 +173,15 @@ export default function RubrosPage() {
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h1 className="text-2xl font-bold text-gray-800">Rubros</h1>
-        <button
-          onClick={openCreate}
-          className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors text-sm"
-        >
-          Nuevo rubro
-        </button>
+        <h1 className="text-2xl font-bold text-black">Rubros</h1>
+        {puedeGestionar && (
+          <button
+            onClick={openCreate}
+            className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors text-sm"
+          >
+            Nuevo rubro
+          </button>
+        )}
       </div>
 
       {loading && <p className="text-gray-600">Cargando rubros...</p>}
@@ -324,12 +330,16 @@ export default function RubrosPage() {
                 <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">
                   Descripción
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">
-                  Activo
-                </th>
-                <th className="px-4 py-3 text-right text-sm font-semibold text-gray-700">
-                  Acciones
-                </th>
+                {puedeGestionar && (
+                  <>
+                    <th className="px-4 py-3 text-left text-sm font-semibold text-gray-700">
+                      Activo
+                    </th>
+                    <th className="px-4 py-3 text-right text-sm font-semibold text-gray-700">
+                      Acciones
+                    </th>
+                  </>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -341,33 +351,37 @@ export default function RubrosPage() {
                   <td className="px-4 py-3 text-sm text-gray-600">
                     {rubro.descripcion || "—"}
                   </td>
-                  <td className="px-4 py-3 text-sm">
-                    <span
-                      className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                        rubro.activo
-                          ? "bg-green-100 text-green-700"
-                          : "bg-gray-100 text-gray-500"
-                      }`}
-                    >
-                      {rubro.activo ? "Sí" : "No"}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-sm text-right whitespace-nowrap">
-                    <button
-                      onClick={() => openEdit(rubro)}
-                      className="text-blue-600 hover:text-blue-800 mr-3"
-                    >
-                      Editar
-                    </button>
-                    {rubro.activo && (
-                      <button
-                        onClick={() => handleDelete(rubro)}
-                        className="text-red-600 hover:text-red-800"
-                      >
-                        Dar de baja
-                      </button>
-                    )}
-                  </td>
+                  {puedeGestionar && (
+                    <>
+                      <td className="px-4 py-3 text-sm">
+                        <span
+                          className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
+                            rubro.activo
+                              ? "bg-green-100 text-green-700"
+                              : "bg-gray-100 text-gray-500"
+                          }`}
+                        >
+                          {rubro.activo ? "Sí" : "No"}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-sm text-right whitespace-nowrap">
+                        <button
+                          onClick={() => openEdit(rubro)}
+                          className="text-blue-600 hover:text-blue-800 mr-3"
+                        >
+                          Editar
+                        </button>
+                        {rubro.activo && (
+                          <button
+                            onClick={() => handleDelete(rubro)}
+                            className="text-red-600 hover:text-red-800"
+                          >
+                            Dar de baja
+                          </button>
+                        )}
+                      </td>
+                    </>
+                  )}
                 </tr>
               ))}
             </tbody>

@@ -37,9 +37,16 @@ public class ExceptionHandlingMiddleware
             _ => HttpStatusCode.InternalServerError
         };
 
+        // Los errores de negocio (400/404) sí llevan su mensaje porque están
+        // pensados para el usuario; cualquier otra excepción (500) NO expone
+        // el detalle interno: el detalle queda en el log (se registra arriba).
+        var error = statusCode == HttpStatusCode.InternalServerError
+            ? "Error interno del servidor. Intente nuevamente o contacte al administrador."
+            : exception.Message;
+
         var response = new
         {
-            error = exception.Message,
+            error,
             statusCode = (int)statusCode
         };
 

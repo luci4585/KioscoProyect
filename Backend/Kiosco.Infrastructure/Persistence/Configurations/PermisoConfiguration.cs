@@ -30,7 +30,6 @@ public class PermisoConfiguration : IEntityTypeConfiguration<Permiso>
             new Permiso { Id = 14, Codigo = "informes.exportar", Nombre = "Exportar Informes", Descripcion = "Exportar reportes a Excel", Activo = true, FechaCreacion = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
             new Permiso { Id = 15, Codigo = "stock.gestionar", Nombre = "Gestionar Stock", Descripcion = "Administrar inventario", Activo = true, FechaCreacion = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
             new Permiso { Id = 16, Codigo = "proveedores.gestionar", Nombre = "Gestionar Proveedores", Descripcion = "Administrar proveedores", Activo = true, FechaCreacion = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
-            new Permiso { Id = 17, Codigo = "clientes.gestionar", Nombre = "Gestionar Clientes", Descripcion = "Administrar clientes", Activo = true, FechaCreacion = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
             new Permiso { Id = 18, Codigo = "rubros.gestionar", Nombre = "Gestionar Rubros", Descripcion = "Crear y editar rubros", Activo = true, FechaCreacion = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc) }
         );
     }

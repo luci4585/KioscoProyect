@@ -1,4 +1,5 @@
 using Kiosco.Application.DTOs;
+using Kiosco.Application.Helpers;
 using Kiosco.Application.Interfaces;
 using Kiosco.Application.Mappings;
 using Kiosco.Domain.Entities;
@@ -78,19 +79,33 @@ public class ProductoService : IProductoService
 
     public async Task<ProductoDto> CreateAsync(ProductoCreateDto dto)
     {
+        // Normalización de textos tipeados a mano (misma regla que en la FE):
+        // recorte + espacios internos colapsados, antes de cualquier chequeo.
+        var nombre = Texto.Normalizar(dto.Nombre);
+        var codigo = Texto.NormalizarCodigo(dto.Codigo);
+        var descripcion = string.IsNullOrWhiteSpace(dto.Descripcion)
+            ? null
+            : dto.Descripcion.Trim();
+
+        // Defensa: si lo único que traía eran espacios, no se crea la fila.
+        if (nombre.Length == 0)
+            throw new BusinessRuleException("El nombre es requerido.");
+        if (codigo.Length == 0)
+            throw new BusinessRuleException("El código es requerido.");
+
         // RF-076/RF-077: unicidad de código (índice único en BD).
-        var codigoExistente = await _productoRepository.GetByCodigoAsync(dto.Codigo);
+        var codigoExistente = await _productoRepository.GetByCodigoAsync(codigo);
         if (codigoExistente != null)
-            throw new BusinessRuleException($"Ya existe un producto con el código '{dto.Codigo}'.");
+            throw new BusinessRuleException($"Ya existe un producto con el código '{codigo}'.");
 
         if (!await _rubroRepository.ExistsAsync(dto.RubroId))
             throw new EntityNotFoundException(nameof(Rubro), dto.RubroId);
 
         var producto = new Producto
         {
-            Nombre = dto.Nombre,
-            Descripcion = dto.Descripcion,
-            Codigo = dto.Codigo,
+            Nombre = nombre,
+            Descripcion = descripcion,
+            Codigo = codigo,
             RubroId = dto.RubroId,
             PrecioVenta = dto.PrecioVenta,
             Costo = dto.Costo,
@@ -99,14 +114,10 @@ public class ProductoService : IProductoService
             ProductoProveedores = await BuildProveedoresAsync(dto.ProveedorPrecios)
         };
 
-        var created = await _productoRepository.CreateAsync(producto);
-
-        var stock = new Stock
-        {
-            ProductoId = created.Id,
-            Cantidad = 0
-        };
-        await _stockRepository.CreateAsync(stock);
+        // Producto + fila de stock en una sola operación atómica: si algo
+        // falla no queda el producto sin su fila de stock.
+        var stock = new Stock { Cantidad = 0 };
+        var created = await _productoRepository.CreateConStockAsync(producto, stock);
 
         return created.ToDto();
     }
@@ -116,24 +127,35 @@ public class ProductoService : IProductoService
         var producto = await _productoRepository.GetByIdAsync(id)
             ?? throw new EntityNotFoundException(nameof(Producto), id);
 
-        var codigoExistente = await _productoRepository.GetByCodigoAsync(dto.Codigo);
+        // Misma normalización que en el alta (FE y API directa quedan iguales).
+        var nombre = Texto.Normalizar(dto.Nombre);
+        var codigo = Texto.NormalizarCodigo(dto.Codigo);
+        if (nombre.Length == 0)
+            throw new BusinessRuleException("El nombre es requerido.");
+        if (codigo.Length == 0)
+            throw new BusinessRuleException("El código es requerido.");
+
+        var codigoExistente = await _productoRepository.GetByCodigoAsync(codigo);
         if (codigoExistente != null && codigoExistente.Id != id)
-            throw new BusinessRuleException($"Ya existe un producto con el código '{dto.Codigo}'.");
+            throw new BusinessRuleException($"Ya existe un producto con el código '{codigo}'.");
 
         if (!await _rubroRepository.ExistsAsync(dto.RubroId))
             throw new EntityNotFoundException(nameof(Rubro), dto.RubroId);
 
-        producto.Nombre = dto.Nombre;
-        producto.Descripcion = dto.Descripcion;
-        producto.Codigo = dto.Codigo;
+        producto.Nombre = nombre;
+        producto.Descripcion = string.IsNullOrWhiteSpace(dto.Descripcion)
+            ? null
+            : dto.Descripcion.Trim();
+        producto.Codigo = codigo;
         producto.RubroId = dto.RubroId;
         producto.PrecioVenta = dto.PrecioVenta;
         producto.Costo = dto.Costo;
         producto.StockMinimo = dto.StockMinimo;
-        // Relación N:M: se reemplaza la colección completa (asociaciones y
-        // precios por proveedor; la navegación viene cargada desde
-        // GetByIdAsync, así EF calcula el alta y la baja).
-        producto.ProductoProveedores = await BuildProveedoresAsync(dto.ProveedorPrecios);
+        // Relación N:M: sólo se reemplaza si el cliente envió la colección.
+        // null = no vino en la petición → se conservan las relaciones
+        // existentes (evita perder vínculos con compras históricas).
+        if (dto.ProveedorPrecios != null)
+            producto.ProductoProveedores = await BuildProveedoresAsync(dto.ProveedorPrecios);
 
         await _productoRepository.UpdateAsync(producto);
     }
@@ -144,5 +166,20 @@ public class ProductoService : IProductoService
             throw new EntityNotFoundException(nameof(Producto), id);
 
         await _productoRepository.DeleteAsync(id);
+    }
+
+    public async Task<ProductoDto> ReactivarAsync(int id)
+    {
+        var producto = await _productoRepository.GetByIdAsync(id)
+            ?? throw new EntityNotFoundException(nameof(Producto), id);
+
+        // El mismo registro: no se cambian datos, relaciones, stock ni historial.
+        if (!producto.Activo)
+        {
+            producto.Activo = true;
+            await _productoRepository.UpdateAsync(producto);
+        }
+
+        return producto.ToDto();
     }
 }

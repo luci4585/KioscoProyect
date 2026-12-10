@@ -18,4 +18,6 @@ public interface IProductoService
     Task<ProductoDto> CreateAsync(ProductoCreateDto dto);
     Task UpdateAsync(int id, ProductoUpdateDto dto);
     Task DeleteAsync(int id);
+    /// <summary>Reactiva el mismo registro (sólo Activo); conserva id, código, relaciones e historial.</summary>
+    Task<ProductoDto> ReactivarAsync(int id);
 }

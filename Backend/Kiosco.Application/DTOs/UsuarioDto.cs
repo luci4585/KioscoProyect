@@ -40,3 +40,15 @@ public class UsuarioRolUpdateDto
 {
     public int RolId { get; set; }
 }
+
+/// <summary>
+/// Alta administrativa de un usuario interno a partir de una identidad ya
+/// existente en Firebase. El servidor verifica el UID contra el correo.
+/// </summary>
+public class UsuarioFirebaseCreateDto
+{
+    public string Email { get; set; } = string.Empty;
+    public string FirebaseUid { get; set; } = string.Empty;
+    /// <summary>Opcional: si se omite se deriva del correo y se valida unicidad.</summary>
+    public string? NombreUsuario { get; set; }
+}

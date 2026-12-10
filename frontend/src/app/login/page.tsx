@@ -44,12 +44,25 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gray-100">
+    <div className="min-h-screen flex items-center justify-center bg-white">
       <div className="w-full max-w-md bg-white rounded-lg shadow-md p-8">
-        <h1 className="text-2xl font-bold text-center text-gray-800 mb-2">
-          Sistema de Gestión de Kiosco
+        <h1
+          className="text-2xl sm:text-3xl text-center mb-2"
+          style={{
+            fontFamily: "Georgia, 'Times New Roman', serif",
+            fontStyle: "italic",
+            color: "#000000",
+          }}
+        >
+          Sistema de Gestión: KioscoProyect
         </h1>
-        <p className="text-center text-gray-500 mb-6">
+        <p
+          className="text-center text-base mb-6"
+          style={{
+            fontFamily: "'Times New Roman', Times, serif",
+            color: "#000000",
+          }}
+        >
           Iniciá sesión para continuar
         </p>
 
@@ -63,7 +76,7 @@ export default function LoginPage() {
           <div>
             <label
               htmlFor="email"
-              className="block text-sm font-medium text-gray-700 mb-1"
+              className="block text-sm font-medium text-black mb-1"
             >
               Email
             </label>
@@ -81,7 +94,7 @@ export default function LoginPage() {
           <div>
             <label
               htmlFor="password"
-              className="block text-sm font-medium text-gray-700 mb-1"
+              className="block text-sm font-medium text-black mb-1"
             >
               Contraseña
             </label>
@@ -99,7 +112,7 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full bg-blue-600 text-white py-2 rounded-md hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full bg-[#84d2f2] text-black py-2 rounded-md hover:bg-[#6cb6ec] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {loading ? "Ingresando..." : "Ingresar"}
           </button>

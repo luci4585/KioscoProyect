@@ -11,6 +11,8 @@ export interface AuthUser {
   apellido: string;
   email: string;
   rolNombre: string;
+  /** Códigos de permiso del rol (vacío si el backend no los envía). */
+  permisos?: string[];
 }
 
 interface AuthContextType {
@@ -18,6 +20,8 @@ interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
   signOut: () => Promise<void>;
+  /** true si el rol activo del usuario tiene el código de permiso indicado. */
+  tienePermiso: (codigo: string) => boolean;
 }
 
 const AuthContext = createContext<AuthContextType>({
@@ -25,6 +29,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   loading: true,
   signOut: async () => {},
+  tienePermiso: () => false,
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -71,8 +76,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   };
 
+  // Fail-closed: sin permisos en la respuesta (p. ej. API anterior) no se
+  // muestra ninguna acción restringida; el backend es la autoridad real.
+  const tienePermiso = (codigo: string) =>
+    Array.isArray(user?.permisos) && user!.permisos!.includes(codigo);
+
   return (
-    <AuthContext.Provider value={{ firebaseUser, user, loading, signOut }}>
+    <AuthContext.Provider value={{ firebaseUser, user, loading, signOut, tienePermiso }}>
       {children}
     </AuthContext.Provider>
   );

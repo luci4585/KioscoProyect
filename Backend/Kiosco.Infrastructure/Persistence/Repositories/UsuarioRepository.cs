@@ -58,4 +58,13 @@ public class UsuarioRepository : GenericRepository<Usuario>, IUsuarioRepository
                     .ThenInclude(rp => rp.Permiso)
             .FirstOrDefaultAsync(u => u.FirebaseUid == firebaseUid);
     }
+
+    public async Task<IEnumerable<Usuario>> GetAllIncludingInactiveAsync()
+    {
+        return await _context.Usuarios
+            .Include(u => u.Rol)
+            .OrderByDescending(u => u.Activo)
+            .ThenBy(u => u.Nombre)
+            .ToListAsync();
+    }
 }

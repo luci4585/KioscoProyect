@@ -40,6 +40,29 @@ public class PagoProveedor : BaseEntity
     public string? Referencia { get; set; }
     public string? Observaciones { get; set; }
 
+    /// <summary>
+    /// Clave de idempotencia generada por el cliente: se mantiene igual en
+    /// los reintentos de la misma operación y es distinta en operaciones
+    /// nuevas. El índice único parcial persistido impide que un reintento
+    /// cree un segundo pago ni un segundo egreso de caja.
+    /// </summary>
+    public string? IdempotenciaClave { get; set; }
+
+    // ── Reversión controlada (no borra el pago: lo marca) ─────────────────────
+
+    /// <summary>
+    /// Pago revertido: se conserva íntegro (importe, referencia, aplicaciones)
+    /// pero deja de computar en saldos y crédito; su egreso de caja se
+    /// compensa con un ingreso identificado como "Reversión pago #Id".
+    /// </summary>
+    public bool Revertida { get; set; }
+
+    /// <summary>Instante (UTC) de la reversión; null mientras esté vigente.</summary>
+    public DateTime? FechaReversion { get; set; }
+
+    /// <summary>Motivo opcional informado al revertir.</summary>
+    public string? MotivoReversion { get; set; }
+
     public ICollection<PagoProveedorAplicacion> Aplicaciones { get; set; } = new List<PagoProveedorAplicacion>();
 }
 

@@ -193,6 +193,38 @@ public class PagoProveedorServiceTests : IDisposable
         (await _context.MovimientosCaja.CountAsync()).Should().Be(1, "no debe duplicarse el egreso");
     }
 
+    [Fact]
+    public async Task RegistrarPago_ProveedorInactivo_DeudaHistoricaSigueSiendoPagable()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var proveedorId = await SeedProveedorAsync();
+        await SeedCajaAbiertaAsync(usuarioId);
+        var compraId = await SeedCompraAsync(
+            proveedorId, new DateTime(2026, 12, 5, 12, 0, 0, DateTimeKind.Utc), 10, 10m);
+
+        // Proveedor dado de baja con deuda pendiente: el pago NO debe bloquearse.
+        var proveedor = await _context.Proveedores.FindAsync(proveedorId);
+        proveedor!.Activo = false;
+        await _context.SaveChangesAsync();
+
+        var antes = await _service.GetCuentaCorrienteAsync(proveedorId);
+        antes.SaldoConfirmado.Should().Be(100m);
+
+        var pago = await _service.RegistrarPagoAsync(proveedorId,
+            new PagoProveedorCreateDto { Monto = 40 }, usuarioId);
+        var cuenta = await _service.AplicarAsync(pago.Id, new AplicarPagoCreateDto
+        {
+            Aplicaciones = new List<AplicacionPagoDto>
+            {
+                new() { IngresoMercaderiaId = compraId, Monto = 40 }
+            }
+        });
+
+        cuenta.Compras.Single(c => c.Id == compraId).Pagado.Should().Be(40m);
+        cuenta.SaldoConfirmado.Should().Be(60m, "se paga la deuda anterior sin reactivar");
+        (await _context.Proveedores.FindAsync(proveedorId))!.Activo.Should().BeFalse();
+    }
+
     // ── Conciliación ────────────────────────────────────────────────────────
 
     [Fact]
@@ -1545,5 +1577,140 @@ public class PagoProveedorServiceTests : IDisposable
         cuenta.Compras.Single(c => c.Id == compraId).Estado
             .Should().Be(CuentaCorrienteEstados.Anulada);
         (await _context.MovimientosCaja.CountAsync()).Should().Be(0);
+    }
+
+    // ── Reversión controlada de pagos ────────────────────────────────────────
+
+    /// <summary>Pago de 50 aplicado a una compra de 100 (seguimiento).</summary>
+    private async Task<(int ProveedorId, int PagoId, int CompraId)> SeedPagoAplicadoAsync(
+        int usuarioId, bool conCaja = true)
+    {
+        var proveedorId = await SeedProveedorAsync();
+        var compraId = await SeedCompraAsync(
+            proveedorId, new DateTime(2026, 12, 5, 0, 0, 0, DateTimeKind.Utc), 1, 100m);
+        if (conCaja)
+            await SeedCajaAbiertaAsync(usuarioId);
+
+        var pago = await _service.RegistrarPagoAsync(proveedorId,
+            new PagoProveedorCreateDto { Monto = 50m, Referencia = "TR-REV" }, usuarioId);
+        await _service.AplicarAsync(pago.Id, new AplicarPagoCreateDto
+        {
+            Aplicaciones = new List<AplicacionPagoDto>
+            {
+                new() { IngresoMercaderiaId = compraId, Monto = 50m }
+            }
+        });
+
+        return (proveedorId, pago.Id, compraId);
+    }
+
+    [Fact]
+    public async Task RevertirAsync_PagoDeCaja_CompensaCajaYRestauraLaCuenta()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var (proveedorId, pagoId, compraId) = await SeedPagoAplicadoAsync(usuarioId);
+
+        var revertido = await _service.RevertirAsync(pagoId, "error de carga", usuarioId);
+
+        // Pago conservado como historial, marcado como revertido.
+        revertido.Revertida.Should().BeTrue();
+        revertido.Estado.Should().Be(CuentaCorrienteEstados.Revertido);
+        revertido.Monto.Should().Be(50m, "el importe original no cambia");
+        revertido.FechaReversion.Should().NotBeNull();
+        revertido.MotivoReversion.Should().Be("error de carga");
+        var enDb = await _context.PagoProveedores.FindAsync(pagoId);
+        enDb!.Revertida.Should().BeTrue();
+
+        // Caja: el egreso original se conserva y el compensador lo neutraliza.
+        var movimientos = await _context.MovimientosCaja.ToListAsync();
+        movimientos.Should().HaveCount(2, "egreso original + ingreso compensador");
+        movimientos.Single(m => m.TipoMovimiento == "Egreso").Monto.Should().Be(50m);
+        var compensador = movimientos.Single(m => m.TipoMovimiento == "Ingreso");
+        compensador.Monto.Should().Be(50m);
+        compensador.Descripcion.Should().Be($"Reversión pago #{pagoId}");
+
+        // Cuenta: la compra vuelve a deber y el crédito desaparece.
+        var cuenta = await _service.GetCuentaCorrienteAsync(proveedorId);
+        cuenta.SaldoConfirmado.Should().Be(100m, "la aplicación dejó de computar");
+        cuenta.CreditoSinAplicar.Should().Be(0m, "el dinero volvió a caja");
+        cuenta.Compras.Single(c => c.Id == compraId).Pagado.Should().Be(0m);
+
+        // Historial de aplicaciones intacto (no se borra nada).
+        (await _context.PagoProveedorAplicaciones.CountAsync()).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task RevertirAsync_DosVeces_LanzaBusinessRule()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var (_, pagoId, _) = await SeedPagoAplicadoAsync(usuarioId);
+
+        await _service.RevertirAsync(pagoId, null, usuarioId);
+
+        var act = () => _service.RevertirAsync(pagoId, null, usuarioId);
+
+        await act.Should().ThrowAsync<BusinessRuleException>(
+            "nunca se puede revertir dos veces el mismo pago");
+        (await _context.MovimientosCaja.CountAsync(m =>
+            m.Descripcion == $"Reversión pago #{pagoId}"))
+            .Should().Be(1, "un solo compensador");
+    }
+
+    [Fact]
+    public async Task RevertirAsync_PagoDeCajaSinCajaAbierta_NoDejaCambiosParciales()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var (proveedorId, pagoId, _) = await SeedPagoAplicadoAsync(usuarioId);
+
+        // Se cierra la única caja: no hay dónde devolver el dinero.
+        var caja = await _context.Cajas.SingleAsync(c => c.Abierta);
+        caja.Abierta = false;
+        await _context.SaveChangesAsync();
+
+        var act = () => _service.RevertirAsync(pagoId, null, usuarioId);
+
+        await act.Should().ThrowAsync<BusinessRuleException>(
+            "sin caja abierta la reversión se impide con mensaje claro");
+        (await _context.PagoProveedores.FindAsync(pagoId))!.Revertida.Should().BeFalse(
+            "no puede quedar el pago revertido sin su compensación");
+        (await _context.MovimientosCaja.CountAsync(
+            m => m.Descripcion == $"Reversión pago #{pagoId}")).Should().Be(0);
+
+        var cuenta = await _service.GetCuentaCorrienteAsync(proveedorId);
+        cuenta.SaldoConfirmado.Should().Be(50m, "la cuenta sigue como estaba");
+    }
+
+    [Fact]
+    public async Task RevertirAsync_PagoHistorico_NoRequiereCajaNiCreaMovimientos()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var proveedorId = await SeedProveedorAsync();
+        var compraId = await SeedCompraAsync(
+            proveedorId, new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc), 1, 60m);
+
+        var pago = await _service.RegistrarPagoAsync(proveedorId,
+            new PagoProveedorCreateDto { Monto = 60m, Origen = OrigenPago.Historico }, usuarioId);
+        await _service.AplicarAsync(pago.Id, new AplicarPagoCreateDto
+        {
+            Aplicaciones = new List<AplicacionPagoDto>
+            {
+                new() { IngresoMercaderiaId = compraId, Monto = 60m }
+            }
+        });
+
+        // Sin ninguna caja abierta: un pago histórico se revierte igual.
+        var revertido = await _service.RevertirAsync(pago.Id, "duplicado", usuarioId);
+
+        revertido.Revertida.Should().BeTrue();
+        (await _context.MovimientosCaja.CountAsync()).Should().Be(0,
+            "un pago histórico nunca tuvo caja que compensar");
+
+        var cuenta = await _service.GetCuentaCorrienteAsync(proveedorId);
+        cuenta.CreditoSinAplicar.Should().Be(0m);
+        // Histórica sin pagos tras la reversión → vuelve a "sin información
+        // de pago" (pagado/saldo se muestran en null, por diseño).
+        var compra = cuenta.Compras.Single(c => c.Id == compraId);
+        compra.Pagado.Should().BeNull("la aplicación dejó de computar");
+        compra.Estado.Should().Be(CuentaCorrienteEstados.SinInformacion);
     }
 }

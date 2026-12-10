@@ -1,4 +1,5 @@
 using System.Globalization;
+using Kiosco.Domain.Fechas;
 
 namespace Kiosco.Application.Configuration;
 
@@ -9,9 +10,11 @@ namespace Kiosco.Application.Configuration;
 public class CuentaCorrienteOptions
 {
     /// <summary>
-    /// ISO 8601 (acepta fecha solamente, que se toma como medianoche UTC).
-    /// Vacío, ausente o inválido ⇒ <c>null</c>: modo conservador, ninguna
-    /// compra se considera bajo seguimiento.
+    /// ISO 8601. Si viene <b>sólo la fecha</b> (sin hora), se interpreta como
+    /// un día de negocio: 00:00 hora de Argentina. Si trae una hora explícita,
+    /// se respeta como instante UTC (compatibilidad con cortes ya definidos
+    /// con hora). Vacío, ausente o inválido ⇒ <c>null</c>: modo conservador,
+    /// ninguna compra se considera bajo seguimiento.
     /// </summary>
     public string? FechaInicioSeguimiento { get; set; }
 
@@ -28,6 +31,10 @@ public class CuentaCorrienteOptions
                 out var fecha))
             return null;
 
-        return fecha;
+        // Sólo fecha → fecha de negocio en hora argentina (decisión de zona
+        // horaria); con hora explícita → instante tal cual.
+        return FechaInicioSeguimiento.Contains(':')
+            ? fecha
+            : FechaNegocio.InicioDiaUtc(fecha);
     }
 }

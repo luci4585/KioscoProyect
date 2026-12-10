@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using FluentAssertions;
 using Kiosco.API.Controllers;
 using Kiosco.Application.DTOs;
@@ -7,6 +8,7 @@ using Kiosco.Domain.Entities;
 using Kiosco.Infrastructure.Persistence.Context;
 using Kiosco.Infrastructure.Persistence.Repositories;
 using Kiosco.Tests.UnitTests;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -35,7 +37,8 @@ public class ProductosControllerTests : IDisposable
                 new StockRepository(_context),
                 new ProveedorRepository(_context)),
             new ProductoCreateValidator(),
-            new ProductoUpdateValidator());
+            new ProductoUpdateValidator(),
+            new UsuarioService(new UsuarioRepository(_context), new RolRepository(_context)));
     }
 
     public void Dispose() => _context.Dispose();
@@ -191,5 +194,227 @@ public class ProductosControllerTests : IDisposable
         result.Should().BeOfType<NoContentResult>();
         (await _context.Productos.IgnoreQueryFilters().FirstAsync(p => p.Id == id))
             .Activo.Should().BeFalse("RF-018: baja lógica");
+    }
+
+    private async Task<string> SeedUsuarioConRolAsync(string rolNombre, string uid)
+    {
+        var rol = new Rol { Nombre = rolNombre, Descripcion = "t" };
+        _context.Roles.Add(rol);
+        await _context.SaveChangesAsync();
+        _context.Usuarios.Add(new Usuario
+        {
+            Nombre = "U", Apellido = "T", NombreUsuario = uid,
+            Email = $"{uid}@test.local", FirebaseUid = uid, RolId = rol.Id
+        });
+        await _context.SaveChangesAsync();
+        return uid;
+    }
+
+    [Fact]
+    public async Task GetProductos_Empleado_NoRecibeEstadoDelProducto()
+    {
+        var rubroId = await SeedRubroAsync();
+        _context.Productos.Add(new Producto
+        {
+            Nombre = "Producto Empleado", Codigo = "PE-1", RubroId = rubroId,
+            PrecioVenta = 50, Costo = 20, StockMinimo = 1, Activo = true
+        });
+        await _context.SaveChangesAsync();
+        var uid = await SeedUsuarioConRolAsync("Empleado", "uid-emp-productos");
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    new[] { new Claim("firebase_uid", uid) }))
+            }
+        };
+
+        var result = await _controller.GetProductos();
+
+        var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+        var productos = ok.Value.Should().BeAssignableTo<IEnumerable<ProductoDto>>().Subject.ToList();
+        productos.Should().ContainSingle();
+        productos[0].Activo.Should().BeNull(
+            "el Empleado no debe recibir el estado activo/inactivo del producto");
+        productos[0].Nombre.Should().Be("Producto Empleado");
+        productos[0].PrecioVenta.Should().Be(50m, "sí recibe lo necesario para vender");
+        productos[0].StockActual.Should().Be(0, "sí recibe el stock para validar");
+    }
+
+    [Fact]
+    public async Task GetProductos_Administrador_ConservaEstadoDelProducto()
+    {
+        var rubroId = await SeedRubroAsync();
+        _context.Productos.Add(new Producto
+        {
+            Nombre = "Producto Admin", Codigo = "PA-1", RubroId = rubroId,
+            PrecioVenta = 50, Costo = 20, StockMinimo = 1, Activo = true
+        });
+        await _context.SaveChangesAsync();
+        var uid = await SeedUsuarioConRolAsync("Administrador", "uid-admin-productos");
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    new[] { new Claim("firebase_uid", uid) }))
+            }
+        };
+
+        var result = await _controller.GetProductos();
+
+        var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+        var productos = ok.Value.Should().BeAssignableTo<IEnumerable<ProductoDto>>().Subject.ToList();
+        productos.Should().ContainSingle();
+        productos[0].Activo.Should().BeTrue("el Administrador conserva el estado del producto");
+    }
+
+    // ── Listado del módulo: activos y bajas para el Administrador ───────────
+
+    [Fact]
+    public async Task Search_SinFiltroDeEstado_Administrador_DevuelveActivosYBajas()
+    {
+        var rubroId = await SeedRubroAsync();
+        _context.Productos.Add(new Producto
+        {
+            Nombre = "Activo Admin", Codigo = "AA-1", RubroId = rubroId,
+            PrecioVenta = 50, Costo = 20, StockMinimo = 1, Activo = true
+        });
+        _context.Productos.Add(new Producto
+        {
+            Nombre = "Baja Admin", Codigo = "BA-1", RubroId = rubroId,
+            PrecioVenta = 50, Costo = 20, StockMinimo = 1, Activo = false
+        });
+        await _context.SaveChangesAsync();
+        var uid = await SeedUsuarioConRolAsync("Administrador", "uid-admin-buscar-bajas");
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    new[] { new Claim("firebase_uid", uid) }))
+            }
+        };
+
+        var result = await _controller.Search(
+            nombre: null, codigo: null, rubroId: null, activo: null, conStock: null);
+
+        var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+        var productos = ok.Value.Should().BeAssignableTo<IEnumerable<ProductoDto>>().Subject.ToList();
+        productos.Should().HaveCount(2,
+            "sin filtro de estado el Administrador ve activos y bajas");
+        productos.Single(p => p.Codigo == "AA-1").Activo.Should().BeTrue();
+        productos.Single(p => p.Codigo == "BA-1").Activo.Should().BeFalse(
+            "la baja queda identificada con su estado para poder reactivarla");
+    }
+
+    [Fact]
+    public async Task Search_SinFiltroDeEstado_Empleado_SigueSoloViendoActivos()
+    {
+        var rubroId = await SeedRubroAsync();
+        _context.Productos.Add(new Producto
+        {
+            Nombre = "Activo Emp", Codigo = "AE-1", RubroId = rubroId,
+            PrecioVenta = 50, Costo = 20, StockMinimo = 1, Activo = true
+        });
+        _context.Productos.Add(new Producto
+        {
+            Nombre = "Baja Emp", Codigo = "BE-1", RubroId = rubroId,
+            PrecioVenta = 50, Costo = 20, StockMinimo = 1, Activo = false
+        });
+        await _context.SaveChangesAsync();
+        var uid = await SeedUsuarioConRolAsync("Empleado", "uid-emp-buscar-bajas");
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    new[] { new Claim("firebase_uid", uid) }))
+            }
+        };
+
+        var result = await _controller.Search(
+            nombre: null, codigo: null, rubroId: null, activo: null, conStock: null);
+
+        var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+        var productos = ok.Value.Should().BeAssignableTo<IEnumerable<ProductoDto>>().Subject.ToList();
+        productos.Should().ContainSingle(p => p.Codigo == "AE-1",
+            "el Empleado no ve las bajas (comportamiento anterior)");
+        productos.Should().NotContain(p => p.Codigo == "BE-1");
+        productos[0].Activo.Should().BeNull(
+            "el Empleado sigue sin recibir el estado del producto");
+    }
+
+    // ── Reactivación (sólo Administrador, mismo registro) ────────────────────
+
+    [Fact]
+    public async Task Reactivar_Administrador_ConservaIdCodigoStockYRelaciones()
+    {
+        var rubroId = await SeedRubroAsync();
+        var proveedor = new Proveedor { RazonSocial = "Prov reactivar productos" };
+        _context.Proveedores.Add(proveedor);
+        await _context.SaveChangesAsync();
+
+        var creado = await _controller.CreateProducto(new ProductoCreateDto
+        {
+            Nombre = "Producto reactivar",
+            Codigo = "REA-1",
+            RubroId = rubroId,
+            PrecioVenta = 100,
+            Costo = 60,
+            StockMinimo = 1,
+            ProveedorPrecios = new List<ProveedorPrecioDto>
+            {
+                new() { ProveedorId = proveedor.Id, PrecioCompra = 55m }
+            }
+        });
+        var id = ((ProductoDto)((CreatedAtActionResult)creado.Result!).Value!).Id;
+        var stock = await _context.Stocks.SingleAsync(s => s.ProductoId == id);
+        stock.Cantidad = 7;
+        await _context.SaveChangesAsync();
+
+        var uid = await SeedUsuarioConRolAsync("Administrador", "uid-admin-reactivar");
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    new[] { new Claim("firebase_uid", uid) }))
+            }
+        };
+        await _controller.DeleteProducto(id);
+
+        var resultado = await _controller.ReactivarProducto(id);
+
+        var dto = (ProductoDto)resultado.Result.Should().BeOfType<OkObjectResult>().Subject.Value!;
+        dto.Id.Should().Be(id);
+        dto.Codigo.Should().Be("REA-1");
+        dto.Activo.Should().BeTrue();
+        dto.PrecioVenta.Should().Be(100m, "la reactivación no toca el precio de venta");
+        dto.Costo.Should().Be(60m, "la reactivación no toca el costo");
+        dto.StockActual.Should().Be(7, "se conserva el stock existente");
+        dto.ProveedorPrecios.Should().ContainSingle(p => p.ProveedorId == proveedor.Id && p.PrecioCompra == 55m,
+            "se conservan las relaciones y sus precios");
+        (await _context.Productos.CountAsync(p => p.Codigo == "REA-1")).Should().Be(1,
+            "se reactiva el mismo registro");
+    }
+
+    [Fact]
+    public async Task Reactivar_Empleado_DenegadoEnBackend()
+    {
+        var uid = await SeedUsuarioConRolAsync("Empleado", "uid-emp-reactivar");
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    new[] { new Claim("firebase_uid", uid) }))
+            }
+        };
+
+        var resultado = await _controller.ReactivarProducto(9999);
+
+        resultado.Result.Should().BeOfType<ForbidResult>("sólo Administrador puede reactivar");
     }
 }

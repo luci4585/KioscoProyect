@@ -66,14 +66,13 @@ public class ExcelExportAdapter : IExcelExportService
         {
             v.Id,
             v.Fecha,
-            v.ClienteNombre ?? "Sin cliente",
             v.UsuarioNombre,
             v.MetodoPago,
             Money(v.Total),
             v.Anulada ? "Sí" : "No"
         });
         return Build("Ventas", titulo,
-            new[] { "Id", "Fecha", "Cliente", "Vendedor", "Método de pago", "Total", "Anulada" },
+            new[] { "Id", "Fecha", "Vendedor", "Método de pago", "Total", "Anulada" },
             rows);
     }
 
@@ -88,7 +87,7 @@ public class ExcelExportAdapter : IExcelExportService
             Money(p.Costo),
             p.StockActual,
             p.StockMinimo,
-            p.Activo ? "Activo" : "Baja"
+            p.Activo == true ? "Activo" : "Baja"
         });
         return Build("Productos", titulo,
             new[] { "Código", "Nombre", "Rubro", "Precio venta", "Costo", "Stock", "Mínimo", "Estado" },

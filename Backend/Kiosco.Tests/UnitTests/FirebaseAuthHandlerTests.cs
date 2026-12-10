@@ -2,10 +2,13 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using FluentAssertions;
 using Kiosco.API.Middleware;
+using Kiosco.Application.DTOs;
+using Kiosco.Application.Interfaces;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Moq;
 
 namespace Kiosco.Tests.UnitTests;
 
@@ -44,13 +47,21 @@ public class FirebaseAuthHandlerTests
         public IDisposable? OnChange(Action<AuthenticationSchemeOptions, string?> listener) => null;
     }
 
-    private static FirebaseAuthHandler CreateHandler(IFirebaseTokenValidator validator)
+    private static FirebaseAuthHandler CreateHandler(
+        IFirebaseTokenValidator validator, bool usuarioExiste = true, bool usuarioActivo = true)
     {
+        var usuarios = new Mock<IUsuarioService>();
+        usuarios.Setup(s => s.GetByFirebaseUidAsync(It.IsAny<string>()))
+            .ReturnsAsync(usuarioExiste
+                ? new UsuarioDto { Id = 1, FirebaseUid = "uid-123", RolNombre = "Empleado", Activo = usuarioActivo }
+                : null);
+
         return new FirebaseAuthHandler(
             new FakeOptionsMonitor(),
             LoggerFactory.Create(_ => { }),
             UrlEncoder.Default,
-            validator);
+            validator,
+            usuarios.Object);
     }
 
     private static DefaultHttpContext CreateContextWithHeader(string? authorization)
@@ -124,5 +135,34 @@ public class FirebaseAuthHandlerTests
         result.Succeeded.Should().BeFalse("un token inválido no debe autenticar");
         result.None.Should().BeFalse("hubo intento de autenticación, no ausencia de token");
         result.Principal.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ConTokenValidoPeroSinUsuarioInterno_FallaLaAutenticacion()
+    {
+        var validator = new FakeTokenValidator(new FirebaseTokenClaims
+        {
+            Uid = "uid-sin-alta", Email = "externo@kiosco.com", Name = "Externo"
+        });
+        var handler = CreateHandler(validator, usuarioExiste: false);
+
+        var result = await AuthenticateAsync(handler, CreateContextWithHeader("Bearer token-valido"));
+
+        result.Succeeded.Should().BeFalse(
+            "un token de Firebase sin usuario interno autorizado no debe bastar");
+    }
+
+    [Fact]
+    public async Task ConTokenValidoPeroUsuarioDeshabilitado_FallaLaAutenticacion()
+    {
+        var validator = new FakeTokenValidator(new FirebaseTokenClaims
+        {
+            Uid = "uid-123", Email = "test@kiosco.com", Name = "Test User"
+        });
+        var handler = CreateHandler(validator, usuarioExiste: true, usuarioActivo: false);
+
+        var result = await AuthenticateAsync(handler, CreateContextWithHeader("Bearer token-valido"));
+
+        result.Succeeded.Should().BeFalse("un usuario interno dado de baja no debe autenticar");
     }
 }

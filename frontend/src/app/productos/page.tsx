@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAuth } from "@/lib/AuthProvider";
+import { parseNumero } from "@/lib/numero";
 import { api } from "@/services/api";
 import { Producto, Proveedor, Rubro } from "@/types";
 
@@ -47,6 +49,9 @@ const emptyFiltros: Filtros = {
 };
 
 export default function ProductosPage() {
+  const { user, tienePermiso } = useAuth();
+  const esEmpleado = user?.rolNombre === "Empleado";
+  const esAdmin = user?.rolNombre === "Administrador";
   const [productos, setProductos] = useState<Producto[]>([]);
   const [rubros, setRubros] = useState<Rubro[]>([]);
   const [proveedores, setProveedores] = useState<Proveedor[]>([]);
@@ -60,6 +65,7 @@ export default function ProductosPage() {
 
   // Alta (RF-013) / modificación (RF-017)
   const [showForm, setShowForm] = useState(false);
+  const formRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState<Producto | null>(null);
   const [form, setForm] = useState<ProductoFormData>(emptyForm);
   const [saving, setSaving] = useState(false);
@@ -76,11 +82,14 @@ export default function ProductosPage() {
     return qs ? `?${qs}` : "";
   };
 
-  // Carga inicial (RF-015). Fetch encadenado en el efecto: no invocar
-  // setState de forma directa dentro del mismo (react-hooks/set-state-in-effect).
+  // Carga inicial (RF-015). Pasa por "buscar" (sin filtros) para que el
+  // Administrador reciba activos Y bajas desde el primer render; para el
+  // resto de los roles devuelve lo mismo que antes. Fetch encadenado en el
+  // efecto: no invocar setState de forma directa dentro del mismo
+  // (react-hooks/set-state-in-effect).
   useEffect(() => {
     api
-      .get<Producto[]>("/api/Productos")
+      .get<Producto[]>("/api/Productos/buscar")
       .then(setProductos)
       .catch((err) =>
         setError(err instanceof Error ? err.message : "Error al cargar los productos")
@@ -89,11 +98,15 @@ export default function ProductosPage() {
     api
       .get<Rubro[]>("/api/Rubros")
       .then(setRubros)
-      .catch(() => undefined);
+      .catch(() =>
+        setError("No se pudieron cargar los rubros. El formulario quedará sin opciones; recargue la página.")
+      );
     api
       .get<Proveedor[]>("/api/Proveedores")
       .then(setProveedores)
-      .catch(() => undefined);
+      .catch(() =>
+        setError("No se pudieron cargar los proveedores. El formulario quedará sin opciones; recargue la página.")
+      );
   }, []);
 
   const handleSearch = useCallback(async () => {
@@ -117,7 +130,7 @@ export default function ProductosPage() {
     setAppliedFiltros(emptyFiltros);
     setLoading(true);
     api
-      .get<Producto[]>("/api/Productos")
+      .get<Producto[]>("/api/Productos/buscar")
       .then(setProductos)
       .catch((err) =>
         setError(err instanceof Error ? err.message : "Error al cargar los productos")
@@ -128,9 +141,9 @@ export default function ProductosPage() {
   const reload = useCallback(async () => {
     try {
       const qs = buildQueryString(appliedFiltros);
-      const data = await api.get<Producto[]>(
-        qs ? `/api/Productos/buscar${qs}` : "/api/Productos"
-      );
+      // Siempre por "buscar": con filtros los aplica; sin ellos devuelve la
+      // misma lista de la carga inicial (activos y bajas para el Admin).
+      const data = await api.get<Producto[]>(`/api/Productos/buscar${qs}`);
       setProductos(data);
       setError(null);
     } catch (err) {
@@ -138,11 +151,20 @@ export default function ProductosPage() {
     }
   }, [appliedFiltros]);
 
+  // Desplazamiento visual: se ejecuta tras el render que hace visible el
+  // formulario (requestAnimationFrame), sin tocar la lógica de alta/edición.
+  const desplazarAlFormulario = () => {
+    requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
+
   const openCreate = () => {
     setEditing(null);
     setForm(emptyForm);
     setFormError(null);
     setShowForm(true);
+    desplazarAlFormulario();
   };
 
   const openEdit = (producto: Producto) => {
@@ -164,6 +186,7 @@ export default function ProductosPage() {
     });
     setFormError(null);
     setShowForm(true);
+    desplazarAlFormulario();
   };
 
   const closeForm = () => {
@@ -180,14 +203,16 @@ export default function ProductosPage() {
     if (!form.nombre.trim()) return setFormError("El nombre es requerido.");
     if (!form.codigo.trim()) return setFormError("El código es requerido.");
     if (!form.rubroId) return setFormError("El rubro es requerido.");
+    if (!form.stockMinimo.trim())
+      return setFormError("El stock mínimo es requerido (puede ser 0).");
 
-    const precioVenta = Number(form.precioVenta);
-    const costo = Number(form.costo);
-    const stockMinimo = Number(form.stockMinimo);
-    if (Number.isNaN(precioVenta) || precioVenta < 0)
-      return setFormError("El precio de venta no puede ser negativo.");
-    if (Number.isNaN(costo) || costo < 0)
-      return setFormError("El costo no puede ser negativo.");
+    const precioVenta = parseNumero(form.precioVenta);
+    const costo = parseNumero(form.costo);
+    const stockMinimo = parseNumero(form.stockMinimo);
+    if (Number.isNaN(precioVenta) || precioVenta <= 0)
+      return setFormError("El precio de venta debe ser mayor a cero.");
+    if (Number.isNaN(costo) || costo <= 0)
+      return setFormError("El costo debe ser mayor a cero.");
     if (Number.isNaN(stockMinimo) || stockMinimo < 0)
       return setFormError("El stock mínimo no puede ser negativo.");
 
@@ -196,7 +221,7 @@ export default function ProductosPage() {
     for (const id of form.proveedorIds) {
       const crudo = form.precios[id]?.trim();
       if (!crudo) continue;
-      const precio = Number(crudo);
+      const precio = parseNumero(crudo);
       if (Number.isNaN(precio) || precio <= 0)
         return setFormError("El precio de compra debe ser mayor a cero o quedar vacío.");
     }
@@ -254,18 +279,33 @@ export default function ProductosPage() {
     }
   };
 
+  // Reactivación: el backend exige rol Administrador; se conserva el mismo registro.
+  const handleReactivar = async (producto: Producto) => {
+    setError(null);
+    try {
+      await api.put(`/api/Productos/${producto.id}/reactivar`, {});
+      setInfo(`Producto "${producto.nombre}" reactivado correctamente.`);
+      await reload();
+      setTimeout(() => setInfo(null), 3000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al reactivar el producto");
+    }
+  };
+
   const fmt = (n: number) => `$${n.toLocaleString("es-AR", { minimumFractionDigits: 2 })}`;
 
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h1 className="text-2xl font-bold text-gray-800">Productos</h1>
-        <button
-          onClick={openCreate}
-          className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors text-sm"
-        >
-          Nuevo producto
-        </button>
+        <h1 className="text-2xl font-bold text-black">Productos</h1>
+        {tienePermiso("productos.crear") && (
+          <button
+            onClick={openCreate}
+            className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors text-sm"
+          >
+            Nuevo producto
+          </button>
+        )}
       </div>
 
       {loading && <p className="text-gray-600">Cargando productos...</p>}
@@ -331,21 +371,23 @@ export default function ProductosPage() {
               ))}
             </select>
           </div>
-          <div>
-            <label htmlFor="f-estado" className="block text-xs font-medium text-gray-600 mb-1">
-              Estado
-            </label>
-            <select
-              id="f-estado"
-              value={filtros.activo}
-              onChange={(e) => setFiltros({ ...filtros, activo: e.target.value })}
-              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="">Todos</option>
-              <option value="true">Activos</option>
-              <option value="false">Dados de baja</option>
-            </select>
-          </div>
+          {!esEmpleado && (
+            <div>
+              <label htmlFor="f-estado" className="block text-xs font-medium text-gray-600 mb-1">
+                Estado
+              </label>
+              <select
+                id="f-estado"
+                value={filtros.activo}
+                onChange={(e) => setFiltros({ ...filtros, activo: e.target.value })}
+                className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Todos</option>
+                <option value="true">Activos</option>
+                <option value="false">Dados de baja</option>
+              </select>
+            </div>
+          )}
           <div>
             <label htmlFor="f-stock" className="block text-xs font-medium text-gray-600 mb-1">
               Stock
@@ -380,7 +422,7 @@ export default function ProductosPage() {
 
       {/* Formulario alta/modificación (RF-013, RF-017) */}
       {showForm && (
-        <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
+        <div ref={formRef} className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
           <h2 className="text-lg font-semibold text-gray-800 mb-3">
             {editing ? "Modificar producto" : "Nuevo producto"}
           </h2>
@@ -445,7 +487,7 @@ export default function ProductosPage() {
               <input
                 id="p-precio"
                 type="number"
-                min="0"
+                min="1"
                 step="0.01"
                 value={form.precioVenta}
                 onChange={(e) => setForm({ ...form, precioVenta: e.target.value })}
@@ -459,12 +501,17 @@ export default function ProductosPage() {
               <input
                 id="p-costo"
                 type="number"
-                min="0"
+                min="1"
                 step="0.01"
                 value={form.costo}
                 onChange={(e) => setForm({ ...form, costo: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 rounded-md text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
+              <p className="text-xs text-gray-500 mt-1">
+                Costo de referencia vigente: alimenta el informe de ganancia. No
+                se actualiza solo con las compras; el costo real de cada compra
+                queda guardado en el detalle de la compra.
+              </p>
             </div>
             <div>
               <label htmlFor="p-stockmin" className="block text-sm font-medium text-gray-700 mb-1">
@@ -581,7 +628,15 @@ export default function ProductosPage() {
       )}
 
       {!loading && !error && productos.length === 0 && (
-        <p className="text-gray-600">No hay productos registrados.</p>
+        <p className="text-gray-600">
+          {appliedFiltros.nombre ||
+          appliedFiltros.codigo ||
+          appliedFiltros.rubroId ||
+          appliedFiltros.activo ||
+          appliedFiltros.conStock
+            ? "Sin resultados para la búsqueda. Pruebe con otros filtros o limpie la búsqueda."
+            : "No hay productos registrados."}
+        </p>
       )}
 
       {!loading && productos.length > 0 && (
@@ -595,8 +650,12 @@ export default function ProductosPage() {
                 <th className="px-3 py-3 text-right text-sm font-semibold text-gray-700">Precio</th>
                 <th className="px-3 py-3 text-right text-sm font-semibold text-gray-700">Costo</th>
                 <th className="px-3 py-3 text-right text-sm font-semibold text-gray-700">Stock</th>
-                <th className="px-3 py-3 text-center text-sm font-semibold text-gray-700">Estado</th>
-                <th className="px-3 py-3 text-right text-sm font-semibold text-gray-700">Acciones</th>
+                {!esEmpleado && (
+                  <th className="px-3 py-3 text-center text-sm font-semibold text-gray-700">Estado</th>
+                )}
+                {!esEmpleado && (
+                  <th className="px-3 py-3 text-right text-sm font-semibold text-gray-700">Acciones</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
@@ -624,33 +683,50 @@ export default function ProductosPage() {
                     </span>
                     <span className="text-gray-400 text-xs"> / {producto.stockMinimo}mín</span>
                   </td>
-                  <td className="px-3 py-2 text-center text-sm">
-                    <span
-                      className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                        producto.activo
-                          ? "bg-green-100 text-green-700"
-                          : "bg-gray-100 text-gray-500"
-                      }`}
-                    >
-                      {producto.activo ? "Activo" : "Baja"}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 text-sm text-right whitespace-nowrap">
-                    <button
-                      onClick={() => openEdit(producto)}
-                      className="text-blue-600 hover:text-blue-800 mr-3"
-                    >
-                      Editar
-                    </button>
-                    {producto.activo && (
-                      <button
-                        onClick={() => handleDelete(producto)}
-                        className="text-red-600 hover:text-red-800"
+                  {!esEmpleado && (
+                    <td className="px-3 py-2 text-center text-sm">
+                      <span
+                        className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
+                          producto.activo
+                            ? "bg-green-100 text-green-700"
+                            : "bg-gray-100 text-gray-500"
+                        }`}
                       >
-                        Dar de baja
-                      </button>
-                    )}
-                  </td>
+                        {producto.activo ? "Activo" : "Baja"}
+                      </span>
+                    </td>
+                  )}
+                  {!esEmpleado && (
+                    <td className="px-3 py-2 text-sm text-right whitespace-nowrap">
+                      {tienePermiso("productos.editar") && (
+                        <button
+                          onClick={() => openEdit(producto)}
+                          className="text-blue-600 hover:text-blue-800 mr-3"
+                        >
+                          Editar
+                        </button>
+                      )}
+                      {producto.activo ? (
+                        tienePermiso("productos.eliminar") && (
+                          <button
+                            onClick={() => handleDelete(producto)}
+                            className="text-red-600 hover:text-red-800"
+                          >
+                            Dar de baja
+                          </button>
+                        )
+                      ) : (
+                        esAdmin && (
+                          <button
+                            onClick={() => handleReactivar(producto)}
+                            className="text-blue-600 hover:text-blue-800"
+                          >
+                            Reactivar
+                          </button>
+                        )
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

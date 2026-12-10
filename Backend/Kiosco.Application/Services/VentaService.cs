@@ -12,7 +12,6 @@ public class VentaService : IVentaService
     private readonly IVentaRepository _ventaRepository;
     private readonly IProductoRepository _productoRepository;
     private readonly IStockRepository _stockRepository;
-    private readonly IClienteRepository _clienteRepository;
     private readonly ICajaRepository _cajaRepository;
     private readonly IMovimientoCajaRepository _movimientoCajaRepository;
 
@@ -20,14 +19,12 @@ public class VentaService : IVentaService
         IVentaRepository ventaRepository,
         IProductoRepository productoRepository,
         IStockRepository stockRepository,
-        IClienteRepository clienteRepository,
         ICajaRepository cajaRepository,
         IMovimientoCajaRepository movimientoCajaRepository)
     {
         _ventaRepository = ventaRepository;
         _productoRepository = productoRepository;
         _stockRepository = stockRepository;
-        _clienteRepository = clienteRepository;
         _cajaRepository = cajaRepository;
         _movimientoCajaRepository = movimientoCajaRepository;
     }
@@ -46,20 +43,6 @@ public class VentaService : IVentaService
 
     public async Task<VentaDto> CreateAsync(VentaCreateDto dto, int usuarioId)
     {
-        // RF-045: la asociación de cliente es opcional, pero si se indica debe
-        // corresponder a un cliente registrado y activo: la baja lógica conserva
-        // el registro, por lo que ExistsAsync() solo no basta aquí.
-        if (dto.ClienteId.HasValue)
-        {
-            var cliente = await _clienteRepository.GetByIdAsync(dto.ClienteId.Value);
-            if (cliente == null)
-                throw new EntityNotFoundException(nameof(Cliente), dto.ClienteId.Value);
-            if (!cliente.Activo)
-                throw new BusinessRuleException(
-                    $"El cliente con id {dto.ClienteId.Value} está dado de baja " +
-                    "y no puede asociarse a una venta.");
-        }
-
         decimal total = 0;
         var detalles = new List<DetalleVenta>();
 
@@ -77,6 +60,9 @@ public class VentaService : IVentaService
         {
             var producto = await _productoRepository.GetByIdAsync(par.Key)
                 ?? throw new EntityNotFoundException(nameof(Producto), par.Key);
+            if (!producto.Activo)
+                throw new BusinessRuleException(
+                    $"El producto '{producto.Nombre}' está dado de baja y no puede venderse.");
             productos[par.Key] = producto;
 
             if (!await _stockRepository.HayStockSuficienteAsync(par.Key, par.Value))
@@ -106,47 +92,37 @@ public class VentaService : IVentaService
         {
             Fecha = DateTime.UtcNow,
             UsuarioId = usuarioId,
-            ClienteId = dto.ClienteId,
             Total = total,
             MetodoPago = dto.MetodoPago,
             Anulada = false,
             DetallesVenta = detalles
         };
 
-        var created = await _ventaRepository.CreateAsync(venta);
-
-        foreach (var detalle in detalles)
-        {
-            var stock = await _stockRepository.GetByProductoAsync(detalle.ProductoId);
-            if (stock != null)
-            {
-                stock.Cantidad -= detalle.Cantidad;
-                await _stockRepository.UpdateAsync(stock);
-            }
-        }
-
-        // Devuelve la venta con usuario, cliente y productos resueltos: la
-        // respuesta del alta debe tener las mismas descripciones que el detalle.
-        var completo = await _ventaRepository.GetWithDetailsAsync(created.Id) ?? created;
-
-        // RF-053: registrar en caja el movimiento monetario de la venta, si hay
-        // una caja abierta (si no, la venta queda registrada y el movimiento se
-        // hará constar cuando corresponda).
+        // RF-053: movimiento de caja sólo si hay una caja abierta. El repositorio
+        // persiste venta + detalles + descuento de stock + movimiento en UNA
+        // transacción: si falla cualquier paso, no queda venta huérfana.
         var cajaAbierta = await _cajaRepository.GetCajaAbiertaAsync();
+        MovimientoCaja? movimiento = null;
         if (cajaAbierta != null)
         {
-            await _movimientoCajaRepository.CreateAsync(new MovimientoCaja
+            movimiento = new MovimientoCaja
             {
                 CajaId = cajaAbierta.Id,
                 Fecha = DateTime.UtcNow,
                 TipoMovimiento = "Ingreso",
                 Monto = total,
-                Descripcion = $"Venta #{created.Id}",
-                UsuarioId = usuarioId,
-                VentaId = created.Id
-            });
+                Descripcion = "Venta", // se completa con el id asignado en el repositorio
+                UsuarioId = usuarioId
+            };
         }
 
+        var created = await _ventaRepository.CrearConEfectosAsync(
+            venta,
+            requeridoPorProducto,
+            movimiento);
+
+        // Respuesta con usuario y productos resueltos.
+        var completo = await _ventaRepository.GetWithDetailsAsync(created.Id) ?? created;
         return completo.ToDto();
     }
 
@@ -158,39 +134,55 @@ public class VentaService : IVentaService
         if (venta.Anulada)
             throw new BusinessRuleException("La venta ya está anulada.");
 
-        venta.Anulada = true;
-        await _ventaRepository.UpdateAsync(venta);
-
-        foreach (var detalle in venta.DetallesVenta)
-        {
-            var stock = await _stockRepository.GetByProductoAsync(detalle.ProductoId);
-            if (stock != null)
-            {
-                stock.Cantidad += detalle.Cantidad;
-                await _stockRepository.UpdateAsync(stock);
-            }
-        }
-
-        // RF-050/RF-053: ajustar el movimiento de caja asociado mientras su
-        // caja siga abierta; un período cerrado no se modifica ("cuando
-        // corresponda"). El ajuste es un egreso compensador que conserva el
-        // historial (RF-052).
+        // RF-050/RF-053 + decisión M10: el egreso compensador se registra en
+        // la caja donde entró la venta SI sigue abierta; si esa caja ya se
+        // cerró, en la caja actualmente abierta (nunca se reabre ni se
+        // modifica un cierre histórico). Sin caja abierta no se anula nada.
+        int? cajaCompensacion = null;
+        decimal montoCompensatorio = 0;
         var movimiento = await _movimientoCajaRepository.GetByVentaIdAsync(id);
         if (movimiento != null)
         {
             var caja = await _cajaRepository.GetByIdAsync(movimiento.CajaId);
             if (caja is { Abierta: true })
             {
-                await _movimientoCajaRepository.CreateAsync(new MovimientoCaja
-                {
-                    CajaId = movimiento.CajaId,
-                    Fecha = DateTime.UtcNow,
-                    TipoMovimiento = "Egreso",
-                    Monto = movimiento.Monto,
-                    Descripcion = $"Anulación venta #{id}",
-                    UsuarioId = usuarioId
-                });
+                cajaCompensacion = movimiento.CajaId;
+                montoCompensatorio = movimiento.Monto;
+            }
+            else
+            {
+                var abierta = await _cajaRepository.GetCajaAbiertaAsync()
+                    ?? throw new BusinessRuleException(
+                        "No hay una caja abierta para registrar el egreso compensador " +
+                        $"de la anulación de la venta #{id}. Abra una caja e intente " +
+                        "nuevamente: no se modificó nada.");
+                cajaCompensacion = abierta.Id;
+                montoCompensatorio = movimiento.Monto;
             }
         }
+
+        var incrementos = venta.DetallesVenta
+            .GroupBy(d => d.ProductoId)
+            .ToDictionary(g => g.Key, g => g.Sum(d => d.Cantidad));
+
+        // Una sola operación: marca, stock y egreso compensador juntos, con
+        // bloqueo de la venta para que dos solicitudes no dupliquen efectos.
+        await _ventaRepository.AnularConEfectosAsync(
+            id, usuarioId, incrementos, cajaCompensacion, montoCompensatorio);
+    }
+
+    public async Task ReactivarAsync(int id)
+    {
+        var venta = await _ventaRepository.GetByIdAsync(id)
+            ?? throw new EntityNotFoundException(nameof(Venta), id);
+
+        if (!venta.Anulada)
+            throw new BusinessRuleException("La venta ya está activa.");
+
+        // Reactivación mínima: sólo se vuelve a poner la venta en vigencia.
+        // NO se toca stock, caja, importes ni detalles — la anulación ya
+        // había revertido sus efectos y reactivar no debe duplicarlos.
+        venta.Anulada = false;
+        await _ventaRepository.UpdateAsync(venta);
     }
 }

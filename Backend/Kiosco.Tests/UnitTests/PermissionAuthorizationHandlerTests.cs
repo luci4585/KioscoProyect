@@ -98,9 +98,18 @@ public class PermissionAuthorizationHandlerTests : IDisposable
     [Fact]
     public async Task RolAdministrador_TieneAcceso_ALosPermisosDeSuRol()
     {
-        SeedUsuario("uid-admin", "Administrador", new[] { "rubros.gestionar", "ventas.crear" });
+        SeedUsuario("uid-admin", "Administrador", new[]
+        {
+            "rubros.gestionar", "productos.crear", "productos.editar", "productos.eliminar",
+            "proveedores.gestionar", "stock.gestionar", "ventas.crear"
+        });
 
         (await AuthorizeAsync("uid-admin", "rubros.gestionar")).Should().BeTrue();
+        (await AuthorizeAsync("uid-admin", "productos.crear")).Should().BeTrue();
+        (await AuthorizeAsync("uid-admin", "productos.editar")).Should().BeTrue();
+        (await AuthorizeAsync("uid-admin", "productos.eliminar")).Should().BeTrue();
+        (await AuthorizeAsync("uid-admin", "proveedores.gestionar")).Should().BeTrue();
+        (await AuthorizeAsync("uid-admin", "stock.gestionar")).Should().BeTrue();
         (await AuthorizeAsync("uid-admin", "ventas.crear")).Should().BeTrue();
     }
 
@@ -115,6 +124,29 @@ public class PermissionAuthorizationHandlerTests : IDisposable
             "el rol Empleado no posee el permiso rubros.gestionar");
         (await AuthorizeAsync("uid-empleado", "usuarios.gestionar")).Should().BeFalse(
             "el rol Empleado no posee el permiso usuarios.gestionar");
+    }
+
+    [Fact]
+    public async Task RolEmpleado_PermisosPermitidosYLimitacionesSolicitadas()
+    {
+        SeedUsuario("uid-empleado-limitado", "Empleado", new[]
+        {
+            "productos.consultar", "ventas.crear", "ventas.consultar",
+            "caja.abrir", "informes.consultar"
+        });
+
+        // Puede consultar productos, vender, ver rubros/stock y hacer compras
+        // (el alta de compras usa productos.consultar).
+        (await AuthorizeAsync("uid-empleado-limitado", "productos.consultar")).Should().BeTrue();
+        (await AuthorizeAsync("uid-empleado-limitado", "ventas.crear")).Should().BeTrue();
+
+        // No gestiona rubros, productos, proveedores ni stock manual.
+        (await AuthorizeAsync("uid-empleado-limitado", "rubros.gestionar")).Should().BeFalse();
+        (await AuthorizeAsync("uid-empleado-limitado", "productos.crear")).Should().BeFalse();
+        (await AuthorizeAsync("uid-empleado-limitado", "productos.editar")).Should().BeFalse();
+        (await AuthorizeAsync("uid-empleado-limitado", "productos.eliminar")).Should().BeFalse();
+        (await AuthorizeAsync("uid-empleado-limitado", "proveedores.gestionar")).Should().BeFalse();
+        (await AuthorizeAsync("uid-empleado-limitado", "stock.gestionar")).Should().BeFalse();
     }
 
     // ── Permisos (RF-008, RNF-033) ──────────────────────────────────────────

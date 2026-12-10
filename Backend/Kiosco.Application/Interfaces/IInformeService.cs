@@ -9,7 +9,7 @@ public interface IInformeService
 
     /// <summary>Ventas del período con filtros (RF-059, RF-060).</summary>
     Task<InformeVentasDto> GetVentasPeriodoAsync(
-        DateTime desde, DateTime hasta, int? usuarioId, int? clienteId, string? metodoPago);
+        DateTime desde, DateTime hasta, int? usuarioId, string? metodoPago);
 
     /// <summary>Ganancia del período (RF-066, fórmula RF-065).</summary>
     Task<InformeGananciaDto> GetGananciaPeriodoAsync(DateTime desde, DateTime hasta);

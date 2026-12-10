@@ -19,7 +19,7 @@ anterior es del 18/11/2026).
   validadores FluentValidation están registrados y **invocados en los controllers
   existentes** (`RubrosController`, `UsuariosController`, `ProductosController` → 400 con
   detalle). Los validadores de todas las entidades con controller están invocados
-  (Rubros, Usuarios, Productos, Clientes, Proveedores, Ingreso de mercadería, Ventas
+  (Rubros, Usuarios, Productos, Proveedores, Ingreso de mercadería, Ventas
   y Caja — los de Caja desde la Etapa 10).
 - **Etapa 4 (Rubros) ✅ cerrada (15/11/2026):** API CRUD con validadores invocados y permiso
   `rubros.gestionar`, frontend de alta/modificación/baja lógica, 27 tests de la etapa.
@@ -30,15 +30,13 @@ anterior es del 18/11/2026).
   18/11/2026), tests de la etapa en verde (**72/72 en total**) y smoke test E2E de login
   real + CRUD verificado contra Firebase/PostgreSQL. **Cierre autorizado por el responsable
   el 18/11/2026.**
-- **Etapa 6 (Clientes y proveedores) ✅ cerrada (18/11/2026):** CRUD de clientes
-  (RF-027 a RF-031) y de proveedores (RF-032 a RF-035) con búsquedas (RF-029 nombre/
-  documento; razón social/CUIT para proveedores), validadores Create+Update invocados,
-  permisos sembrados `clientes.gestionar` / `proveedores.gestionar` (cero migraciones),
-  consultas solo autenticación, frontend `/clientes` y `/proveedores`, baja lógica,
-  **67 tests nuevos (139/139 en verde)** y smoke test E2E real **22/22 pasos**
-  (403 sin permiso, CRUD + búsquedas + 400 de validación + CUIT duplicado + bajas
-  lógicas, contra Firebase/PostgreSQL). **Cierre autorizado por el responsable
-  el 18/11/2026.**
+- **Etapa 6 (originalmente «Clientes y proveedores») ✅ cerrada (18/11/2026):**
+  vigente sólo el CRUD de proveedores (RF-032 a RF-035) con búsqueda por razón
+  social/CUIT, validadores Create+Update invocados, permiso sembrado
+  `proveedores.gestionar`, consultas solo autenticación, frontend `/proveedores`
+  y baja lógica. El módulo Clientes y su permiso `clientes.gestionar` fueron
+  **eliminados del alcance por decisión del responsable** (ver sección específica
+  más abajo). **Cierre autorizado por el responsable el 18/11/2026.**
 - **Etapa 7 (Stock) ✅ cerrada (18/11/2026):** control de existencias (RoadMap §10) —
   consulta general y por producto (RF-021), ingreso (RF-022), egreso (RF-023) con bloqueo
   de stock insuficiente (RF-077), alertas de stock mínimo (RF-026), validador de
@@ -61,7 +59,7 @@ anterior es del 18/11/2026).
   por el responsable el 18/11/2026.**
 - **Etapa 9 (Ventas) ✅ cerrada (18/11/2026):** proceso completo de comercialización
   (RoadMap §12, RF-040 a RF-050) — alta con cálculo de subtotales y total (RF-042/043),
-  método de pago (RF-044), cliente opcional validado como registrado (RF-045),
+  método de pago (RF-044),
   **usuario vendedor resuelto desde el claim de autenticación (RF-046)**, descuento
   automático de stock (RF-047) con bloqueo de stock insuficiente (RF-025), consulta y
   detalle (RF-048/049), anulación con restitución de stock (RF-050), permisos
@@ -84,7 +82,7 @@ anterior es del 18/11/2026).
 - **Etapa 11 (Informes y dashboard) ✅ cerrada (18/11/2026):** dashboard e informes
   funcionales (RoadMap §14, RF-059 a RF-072) — resumen del día con las fórmulas
   RF-065 (ganancia) y RF-067 (monto final), indicadores RF-071, cierre diario RF-068,
-  ventas del período con filtros fecha/usuario/cliente/método (RF-059/060), ganancia
+  ventas del período con filtros fecha/usuario/método (RF-059/060), ganancia
   por período (RF-066), productos más vendidos (RF-063), caja por período (RF-062),
   stock bajo e historial reutilizando módulos existentes (RF-061/RF-069), permisos
   `informes.consultar/exportar`, **exportación Excel de 7 tipos con ClosedXML en
@@ -109,7 +107,7 @@ anterior es del 18/11/2026).
   (base dedicada `kiosco_db_test`, recreada por test con la migración de producción —
   SDD §27.3): Escenario 1 Producto (rubro → producto → stock → consulta), Escenario 2
   Mercadería (proveedor → compra con costos → stock 0+5=5), Escenario 3 Venta (caja →
-  cliente → venta 200 → stock 8 → movimiento RF-053 → saldo 1200) y Escenario 4 Cierre
+  venta 200 → stock 8 → movimiento RF-053 → saldo 1200) y Escenario 4 Cierre
   (450 ingresos − 100 egresos → saldo 1350 → cierre diferencia 0 → informe diario
   consistente RF-079), con assert explícito del proveedor Npgsql. **4 tests nuevos
   (295/295 en verde).** Sin migraciones nuevas ni cambios en producción; los tests de
@@ -147,6 +145,17 @@ eliminó del `RoadMap.md` (actividades y Firebase Storage de la Etapa 5), del
 código (endpoints, puerto `IStorageService`, adaptador, UI y tests). La columna
 `ImagenUrl` permanece inerte en la BD sin migración. Los pasos de imagen del smoke test
 E2E (B8–B11) quedan anulados por cambio de alcance, no pendientes.
+
+**Decisión del responsable (09/12/2026) — eliminación completa del módulo Clientes:**
+el sistema queda enfocado en pequeños comercios minoristas (kioscos, almacenes y
+minimercados), donde las ventas habituales no requieren identificar al comprador.
+Se eliminaron la entidad `Cliente`, su CRUD, el selector de clientes en ventas, los
+filtros y columnas de clientes en ventas e informes, esa columna en el Excel, el menú
+`/clientes`, el permiso `clientes.gestionar` (Id 17) y sus pruebas exclusivas. Las
+ventas históricas se preservan íntegramente: la migración
+`20261210013356_EliminarModuloClientes` anula la asociación `ClienteId` y elimina la
+tabla `Clientes`, y **no fue aplicada a ninguna base de datos**. Los RF-027 a RF-031
+y RF-045 quedan documentados como eliminados en el SDD.
 
 **Decisión del responsable — modelo de ACCESO PRIVADO (aprobado y ejecutado en la etapa de
 implementación posterior a la Etapa 15):** KioscoProyect **no es un sistema de acceso
@@ -214,9 +223,11 @@ renumerar las etapas 0–17. La Etapa 15 sigue siendo la etapa actual.
   18 tablas base en `kiosco_schema` (incluye `ProductoProveedor`,
   `PagoProveedores` y `PagoProveedorAplicaciones`), 44 índices y 24 claves
   foráneas; Roles 3, Permisos 18, RolPermisos 38, Usuarios 16, Rubros 7,
-  Productos 24, Stocks 24, Clientes 16, Proveedores 14, Ventas 8,
+  Productos 24, Stocks 24, Proveedores 14, Ventas 8,
   DetallesVenta 8, Cajas 7, MovimientosCaja 12, IngresosMercaderia 7,
   DetallesIngresoMercaderia 8, PagoProveedores 0, PagoProveedorAplicaciones 0.
+  Clientes 16 era el valor histórico de esa auditoría: el módulo se eliminó el
+  09/12/2026 y la migración respectiva **no se aplicó** a la BD.
 - **Git preservado:** 35 archivos modificados y 21 sin seguimiento (sin cambios
   de código, migraciones ni configuración; stash vacío).
 
@@ -229,11 +240,12 @@ revisión aislado) — es ajena a la eliminación de imágenes.
 
 **Datos semilla cargados (22/11/2026):** 10 productos (`SEMILLA-001` a `SEMILLA-010`,
 ids 15–24, rubro Golosinas) con stock de 8–24 unidades cada uno (vía
-`POST /api/Stock/ingreso`), 10 clientes (ids 7–16) y 10 proveedores (ids 5–14) en
+`POST /api/Stock/ingreso`) y 10 proveedores (ids 5–14) en
 `kiosco_db`, creados **a través de la API real** (login de Administrador, validadores
 y permisos incluidos). Son datos de uso normal: se consultan y dan de baja desde la
 UI. **Cero cambios de código o esquema**; script de carga fuera del repositorio
-(`Temp/opencode/seed_data.mjs`).
+(`Temp/opencode/seed_data.mjs`). Los 10 clientes sembrados en su momento (ids 7–16)
+son datos históricos de esa auditoría; no se eliminaron ni modificaron.
 
 **Migración a schema propio `kiosco_schema` (22/11/2026, autorizada por el
 responsable):** para que esta base pueda compartir instancia de PostgreSQL con otro
@@ -275,16 +287,16 @@ proyecto (futuro despliegue en Render) sin conflictos:
   filtros, modificación, baja lógica, precios, costos, asociación con rubros y tests, **sin
   imágenes** (fuera de alcance por decisión del responsable del 18/11/2026). E2E de login
   real + CRUD verificado; 72/72 tests en verde.
-- **Etapa 6 (Clientes y proveedores): ✅ CERRADA (18/11/2026).** RoadMap §9 — CRUD de
-  clientes, CRUD de proveedores, búsquedas, baja lógica y tests. E2E real 22/22;
-  139/139 tests en verde.
+- **Etapa 6 (originalmente «Clientes y proveedores»): ✅ CERRADA (18/11/2026).**
+  RoadMap §9 — hoy vigente sólo el CRUD de proveedores, búsquedas, baja lógica y
+  tests. Clientes fue eliminado del alcance el 09/12/2026.
 - **Etapa 7 (Stock): ✅ CERRADA (18/11/2026).** RoadMap §10 — consulta, ingreso, egreso,
   stock mínimo, alertas y actualización automática. E2E real 17/17; 164/164 tests en verde.
 - **Etapa 8 (Compras): ✅ CERRADA (18/11/2026).** RoadMap §11 — creación
   de compras, asociación con proveedor, cantidades, costos y actualización de stock.
   E2E real 17/17; 187/187 tests en verde.
 - **Etapa 9 (Ventas): ✅ CERRADA (18/11/2026).** RoadMap §12 — creación de ventas,
-  cálculos, cliente, vendedor, stock automático, consulta, detalle y anulación.
+  cálculos, vendedor, stock automático, consulta, detalle y anulación.
   E2E real 22/22; 223/223 tests en verde.
 - **Etapa 10 (Caja): ✅ CERRADA (18/11/2026).** RoadMap §13 — apertura, movimientos,
   ventas en caja, saldo, cierre con diferencias e historial. E2E real 24/24;
@@ -344,7 +356,7 @@ Sistema de gestión integral para kioscos (autoservicios):
 | Archivo | Propósito | Autoridad |
 |---------|-----------|-----------|
 | `RoadMap.md` | 18 etapas de implementación (Etapa 0-17). | **Autoridad única en el orden de implementación y el alcance por etapa.** |
-| `SDD_Sistema_Gestion_Kiosco.md` | **Referencia principal de requisitos.** 82 requerimientos funcionales (RF-001 a RF-084, sin RF-020), 68 requerimientos no funcionales (sin RNF-035 a RNF-038), arquitectura, estrategia de testing, criterios de finalización (Parte VIII). | **Autoridad en requisitos y criterios de aceptación.** |
+| `SDD_Sistema_Gestion_Kiosco.md` | **Referencia principal de requisitos.** 78 requerimientos funcionales vigentes (RF-001 a RF-084, con los RF eliminados documentados: RF-020, RF-027 a RF-031 y RF-045), 68 requerimientos no funcionales (sin RNF-035 a RNF-038), arquitectura, estrategia de testing, criterios de finalización (Parte VIII). | **Autoridad en requisitos y criterios de aceptación.** |
 | `Base_tecnica.md` | Resumen del stack tecnológico. | Complementario. |
 
 **Consulta obligatoria:** antes de iniciar cualquier tarea se deben leer (o releer) el
@@ -450,7 +462,7 @@ Ante una diferencia entre documentos y código:
 ## Estructura de entidades
 
 ```
-Usuario, Rol, Permiso, RolPermiso, Rubro, Producto, Cliente, Proveedor,
+Usuario, Rol, Permiso, RolPermiso, Rubro, Producto, Proveedor,
 Stock, Venta, DetalleVenta, Caja, MovimientoCaja,
 IngresoMercaderia, DetalleIngresoMercaderia,
 PagoProveedor, PagoProveedorAplicacion
@@ -518,7 +530,7 @@ Cadena de dependencias clave:
 
 ```
 Preparación → DB Design → Arquitectura Backend → Auth → Rubros → Productos
-→ Clientes/Proveedores → Stock → Compras → Ventas → Caja
+→ Proveedores → Stock → Compras → Ventas → Caja
 → Informes → Integración → Testing Completo → Seguridad → Docs → Entrega
 ```
 

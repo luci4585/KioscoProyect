@@ -124,6 +124,21 @@ public class IngresoMercaderiaRepository : GenericRepository<IngresoMercaderia>,
         foreach (var par in cantidadesARevertir)
             stockPorProducto[par.Key].Cantidad -= par.Value;
 
+        // 4b) Historial: la reposición queda registrada como fila propia
+        //     vinculada a la compra anulada (la fila original se conserva).
+        foreach (var par in cantidadesARevertir)
+        {
+            await _context.MovimientosStock.AddAsync(new MovimientoStock
+            {
+                ProductoId = par.Key,
+                TipoMovimiento = "Egreso",
+                Cantidad = par.Value,
+                Fecha = DateTime.UtcNow,
+                Origen = "AnulacionCompra",
+                OrigenId = ingreso.Id
+            });
+        }
+
         // 5) Estado de la compra: se conservan todos los datos originales.
         ingreso.Anulada = true;
         ingreso.FechaAnulacion = DateTime.UtcNow;
@@ -147,6 +162,68 @@ public class IngresoMercaderiaRepository : GenericRepository<IngresoMercaderia>,
         // todo (no puede quedar la compra anulada sin reversión de stock).
         if (transaccion != null)
             await transaccion.CommitAsync();
+    }
+
+    /// <summary>
+    /// Alta atómica: la compra, sus detalles y el stock se escriben dentro de
+    /// una sola transacción. El bloqueo ordenado de stocks evita la carrera en
+    /// que dos compras concurrentes crean dos filas para el mismo producto
+    /// (índice único ProductoId) y dejan la compra insertada sin stock.
+    /// La deuda del proveedor NO se persiste: se deriva de las compras vigentes.
+    /// </summary>
+    public async Task<IngresoMercaderia> CrearConStockAsync(
+        IngresoMercaderia ingreso, IReadOnlyDictionary<int, int> incrementos)
+    {
+        var relacional = _context.Database.IsRelational();
+        await using var transaccion =
+            relacional ? await _context.Database.BeginTransactionAsync() : null;
+
+        var productos = incrementos.Keys.OrderBy(x => x).ToArray();
+        var stocks = await CargarStockBloqueado(productos);
+        var porProducto = stocks.ToDictionary(s => s.ProductoId);
+
+        ingreso.FechaCreacion = DateTime.UtcNow;
+        await _context.IngresosMercaderia.AddAsync(ingreso);
+        await _context.SaveChangesAsync();
+
+        foreach (var par in incrementos)
+        {
+            if (porProducto.TryGetValue(par.Key, out var stock))
+            {
+                stock.Cantidad += par.Value;
+                stock.FechaModificacion = DateTime.UtcNow;
+            }
+            else
+            {
+                await _context.Stocks.AddAsync(new Stock
+                {
+                    ProductoId = par.Key,
+                    Cantidad = par.Value,
+                    FechaCreacion = DateTime.UtcNow
+                });
+            }
+        }
+
+        // Historial de stock: una fila por producto (agrupado), vinculada a
+        // la compra que lo originó. Se escribe en la misma transacción.
+        foreach (var par in incrementos)
+        {
+            await _context.MovimientosStock.AddAsync(new MovimientoStock
+            {
+                ProductoId = par.Key,
+                TipoMovimiento = "Ingreso",
+                Cantidad = par.Value,
+                Fecha = ingreso.Fecha,
+                Origen = "Compra",
+                OrigenId = ingreso.Id
+            });
+        }
+
+        await _context.SaveChangesAsync();
+        if (transaccion != null)
+            await transaccion.CommitAsync();
+
+        return ingreso;
     }
 
     /// <summary>Compra bloqueada (FOR UPDATE) para anularla.</summary>

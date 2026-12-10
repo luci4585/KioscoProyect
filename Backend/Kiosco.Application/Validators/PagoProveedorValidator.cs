@@ -17,10 +17,15 @@ public class PagoProveedorCreateValidator : AbstractValidator<PagoProveedorCreat
         RuleFor(x => x.Observaciones)
             .MaximumLength(500).WithMessage("Las observaciones no pueden exceder 500 caracteres");
 
-        // Sólo dos orígenes posibles: Sistema (0) o Histórico (1).
+        // Clave de idempotencia opcional pero acotada (índice único en BD).
+        RuleFor(x => x.IdempotenciaClave)
+            .MaximumLength(64).WithMessage("La clave de idempotencia no puede exceder 64 caracteres");
+
+        // Los pagos nuevos van siempre por el circuito normal (Sistema).
+        // El origen Histórico se conserva sólo para operaciones ya registradas.
         RuleFor(x => x.Origen)
-            .InclusiveBetween(OrigenPago.Sistema, OrigenPago.Historico)
-            .WithMessage("El origen del pago debe ser Sistema (0) o Histórico (1)");
+            .Equal(OrigenPago.Sistema)
+            .WithMessage("Los pagos nuevos se registran con origen Sistema (0)");
     }
 }
 
@@ -38,6 +43,19 @@ public class AplicarPagoCreateValidator : AbstractValidator<AplicarPagoCreateDto
 
             aplicacion.RuleFor(a => a.Monto)
                 .GreaterThan(0).WithMessage("El monto aplicado debe ser mayor a cero");
+
+            aplicacion.RuleFor(a => a.IdempotenciaClave)
+                .MaximumLength(64).WithMessage("La clave de idempotencia no puede exceder 64 caracteres");
         });
+    }
+}
+
+public class RevertirPagoCreateValidator : AbstractValidator<RevertirPagoCreateDto>
+{
+    public RevertirPagoCreateValidator()
+    {
+        // Motivo opcional, mismos límites que la anulación de compras.
+        RuleFor(x => x.Motivo)
+            .MaximumLength(200).WithMessage("El motivo no puede exceder 200 caracteres");
     }
 }

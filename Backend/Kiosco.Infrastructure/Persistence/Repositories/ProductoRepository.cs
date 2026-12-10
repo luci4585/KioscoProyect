@@ -1,7 +1,9 @@
 using Kiosco.Domain.Entities;
+using Kiosco.Domain.Exceptions;
 using Kiosco.Domain.Interfaces;
 using Kiosco.Infrastructure.Persistence.Context;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Kiosco.Infrastructure.Persistence.Repositories;
 
@@ -85,6 +87,15 @@ public class ProductoRepository : GenericRepository<Producto>, IProductoReposito
             .ToListAsync();
     }
 
+    public async Task<IEnumerable<Producto>> GetAllIncludingInactiveAsync()
+    {
+        return await _context.Productos
+            .Include(p => p.Rubro)
+            .Include(p => p.Stock)
+            .Include(p => p.ProductoProveedores)
+            .ToListAsync();
+    }
+
     // Sin filtro de estado: el índice único de Codigo aplica a todos los registros.
     public async Task<Producto?> GetByCodigoAsync(string codigo)
     {
@@ -92,5 +103,36 @@ public class ProductoRepository : GenericRepository<Producto>, IProductoReposito
             .Include(p => p.Rubro)
             .Include(p => p.Stock)
             .FirstOrDefaultAsync(p => p.Codigo == codigo);
+    }
+
+    public async Task<Producto> CreateConStockAsync(Producto producto, Stock stock)
+    {
+        // Un solo SaveChanges = una sola transacción: producto y fila de stock
+        // se insertan juntos o no se inserta ninguno de los dos.
+        producto.FechaCreacion = DateTime.UtcNow;
+        stock.Producto = producto;
+        stock.FechaCreacion = DateTime.UtcNow;
+
+        await _context.Productos.AddAsync(producto);
+        await _context.Stocks.AddAsync(stock);
+
+        try
+        {
+            await _context.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (
+            ex.InnerException is PostgresException
+            {
+                SqlState: "23505",
+                ConstraintName: "IX_Productos_Codigo"
+            })
+        {
+            // Carrera entre dos altas con el mismo código: el índice único lo
+            // detecta en BD y se traduce al mismo 400 que el chequeo previo.
+            throw new BusinessRuleException(
+                $"Ya existe un producto con el código '{producto.Codigo}'.");
+        }
+
+        return producto;
     }
 }

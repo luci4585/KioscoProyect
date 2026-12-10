@@ -15,15 +15,36 @@ public class ProductosController : ControllerBase
     private readonly IProductoService _productoService;
     private readonly IValidator<ProductoCreateDto> _createValidator;
     private readonly IValidator<ProductoUpdateDto> _updateValidator;
+    private readonly IUsuarioService _usuarioService;
 
     public ProductosController(
         IProductoService productoService,
         IValidator<ProductoCreateDto> createValidator,
-        IValidator<ProductoUpdateDto> updateValidator)
+        IValidator<ProductoUpdateDto> updateValidator,
+        IUsuarioService usuarioService)
     {
         _productoService = productoService;
         _createValidator = createValidator;
         _updateValidator = updateValidator;
+        _usuarioService = usuarioService;
+    }
+
+    // El Empleado no debe recibir el estado activo/inactivo del producto; el
+    // resto de los roles conserva la respuesta completa.
+    private async Task<IEnumerable<ProductoDto>> OcultarEstadoSiEmpleadoAsync(
+        IEnumerable<ProductoDto> productos)
+    {
+        var uid = ControllerContext?.HttpContext?.User?.FindFirst("firebase_uid")?.Value;
+        if (string.IsNullOrEmpty(uid)) return productos;
+
+        // El Select del servicio es diferido: materializar antes de mutar para
+        // que la respuesta sea la misma colección modificada.
+        var lista = productos.ToList();
+        var usuario = await _usuarioService.GetByFirebaseUidAsync(uid);
+        if (usuario?.RolNombre == "Empleado")
+            foreach (var producto in lista) producto.Activo = null;
+
+        return lista;
     }
 
     // ── Consulta (RF-015, RF-016) ───────────────────────────────────────────
@@ -32,13 +53,19 @@ public class ProductosController : ControllerBase
     [RequirePermission("productos.consultar")]
     public async Task<ActionResult<IEnumerable<ProductoDto>>> GetProductos()
     {
-        return Ok(await _productoService.GetAllAsync());
+        return Ok(await OcultarEstadoSiEmpleadoAsync(await _productoService.GetAllAsync()));
     }
 
     /// <summary>
     /// Búsqueda con filtros (RF-016): nombre, código, rubro, estado y
     /// disponibilidad de stock. Parámetros opcionales; sin filtros = todos.
     /// </summary>
+    /// <remarks>
+    /// Sin filtro de estado y siendo Administrador devuelve activos Y bajas
+    /// (el listado del módulo Productos debe mostrar ambos; la columna
+    /// Estado los distingue). Los filtros explícitos (true/false) y el
+    /// resto de los roles conservan el comportamiento anterior.
+    /// </remarks>
     [HttpGet("buscar")]
     [RequirePermission("productos.consultar")]
     public async Task<ActionResult<IEnumerable<ProductoDto>>> Search(
@@ -48,8 +75,35 @@ public class ProductosController : ControllerBase
         [FromQuery] bool? activo,
         [FromQuery] bool? conStock)
     {
-        var productos = await _productoService.SearchAsync(nombre, codigo, rubroId, activo, conStock);
-        return Ok(productos);
+        IEnumerable<ProductoDto> productos;
+
+        if (activo == null && await EsAdministradorAsync())
+        {
+            var activos = await _productoService.SearchAsync(
+                nombre, codigo, rubroId, activo: true, conStock);
+            var inactivos = await _productoService.SearchAsync(
+                nombre, codigo, rubroId, activo: false, conStock);
+            productos = activos.Concat(inactivos);
+        }
+        else
+        {
+            productos = await _productoService.SearchAsync(
+                nombre, codigo, rubroId, activo, conStock);
+        }
+
+        return Ok(await OcultarEstadoSiEmpleadoAsync(productos));
+    }
+
+    /// <summary>
+    /// Administrador activo, con el mismo criterio que
+    /// <see cref="AdministradorGuard"/>. Sin claims (consultas sin sesión en
+    /// pruebas) → false: la respuesta queda exactamente como antes.
+    /// </summary>
+    private async Task<bool> EsAdministradorAsync()
+    {
+        var principal = ControllerContext?.HttpContext?.User;
+        return principal != null &&
+            await AdministradorGuard.EsAdministradorAsync(_usuarioService, principal);
     }
 
     [HttpGet("{id:int}")]
@@ -60,7 +114,7 @@ public class ProductosController : ControllerBase
         if (producto == null)
             return NotFound();
 
-        return Ok(producto);
+        return Ok((await OcultarEstadoSiEmpleadoAsync(new[] { producto })).First());
     }
 
     // ── Escritura (RF-013, RF-017, RF-018, RF-019) ─────────────────────────
@@ -95,6 +149,20 @@ public class ProductosController : ControllerBase
     {
         await _productoService.DeleteAsync(id);
         return NoContent();
+    }
+
+    /// <summary>
+    /// Reactiva un producto dado de baja conservando el mismo registro
+    /// (id, código, relaciones, stock e historial). Sólo Administrador.
+    /// </summary>
+    [HttpPut("{id:int}/reactivar")]
+    [Authorize]
+    public async Task<ActionResult<ProductoDto>> ReactivarProducto(int id)
+    {
+        if (!await AdministradorGuard.EsAdministradorAsync(_usuarioService, User))
+            return Forbid();
+
+        return Ok(await _productoService.ReactivarAsync(id));
     }
 
     // ── Utilidades ──────────────────────────────────────────────────────────

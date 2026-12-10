@@ -137,6 +137,9 @@ public class AuthControllerTests
                 RolNombre = "Administrador",
                 Activo = true
             });
+        _usuarioService
+            .Setup(s => s.GetPermisosByFirebaseUidAsync("uid-autorizado"))
+            .ReturnsAsync(new[] { "caja.abrir", "ventas.crear" });
 
         var result = await _controller.GetMe();
 
@@ -149,6 +152,37 @@ public class AuthControllerTests
         payload.Apellido.Should().Be("Gómez");
         payload.Email.Should().Be("luis@example.com");
         payload.RolNombre.Should().Be("Administrador");
+        payload.Permisos.Should().Equal(new[] { "caja.abrir", "ventas.crear" },
+            "porque /me debe exponer los códigos de permiso para la visibilidad de acciones");
+    }
+
+    [Fact]
+    public async Task GetMe_SinPermisosDevueltos_DevuelveListaVacia()
+    {
+        // Un servicio que no devuelve permisos (o sin rol) no debe romper /me:
+        // la lista llega vacía y el frontend oculta las acciones (fail-closed).
+        SetFirebaseUid("uid-sin-permisos");
+        _usuarioService
+            .Setup(s => s.GetByFirebaseUidAsync("uid-sin-permisos"))
+            .ReturnsAsync(new UsuarioDto
+            {
+                Id = 9,
+                Nombre = "Sin",
+                Apellido = "Permisos",
+                Email = "sin@example.com",
+                FirebaseUid = "uid-sin-permisos",
+                RolNombre = "Empleado",
+                Activo = true
+            });
+        _usuarioService
+            .Setup(s => s.GetPermisosByFirebaseUidAsync("uid-sin-permisos"))
+            .ReturnsAsync((IReadOnlyCollection<string>)null!);
+
+        var result = await _controller.GetMe();
+
+        var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+        var payload = ok.Value.Should().BeOfType<AuthMeResponse>().Subject;
+        payload.Permisos.Should().BeEmpty();
     }
 
     // ── Sin claim de Firebase ────────────────────────────────────────────────

@@ -31,18 +31,6 @@ export interface ProveedorPrecio {
   precioCompra: number | null;
 }
 
-export interface Cliente {
-  id: number;
-  nombre: string;
-  apellido: string;
-  documento?: string;
-  telefono?: string;
-  email?: string;
-  direccion?: string;
-  activo: boolean;
-  fechaCreacion: string;
-}
-
 export interface Proveedor {
   id: number;
   razonSocial: string;
@@ -82,6 +70,10 @@ export interface PagoProveedor {
   observaciones?: string | null;
   usuarioNombre: string;
   aplicaciones: PagoAplicacion[];
+  /** Pago revertido: conservado como historial, fuera de los saldos. */
+  revertida: boolean;
+  fechaReversion?: string | null;
+  motivoReversion?: string | null;
 }
 
 export interface CompraCuentaCorriente {
@@ -121,6 +113,22 @@ export interface Stock {
   stockBajo: boolean;
 }
 
+/** Fila del historial de movimientos de stock. */
+export interface MovimientoStock {
+  id: number;
+  productoId: number;
+  productoNombre: string;
+  /** "Ingreso" suma; "Egreso" resta. */
+  tipoMovimiento: string;
+  cantidad: number;
+  fecha: string;
+  /** "Apertura", "Compra", "Venta", "AnulacionCompra", "AnulacionVenta", "Ajuste". */
+  origen: string;
+  /** Id del registro de origen (venta, compra…); null si no aplica. */
+  origenId: number | null;
+  usuarioNombre?: string | null;
+}
+
 export interface DetalleIngresoMercaderia {
   id?: number;
   productoId: number;
@@ -156,8 +164,6 @@ export interface Venta {
   fecha: string;
   usuarioId: number;
   usuarioNombre: string;
-  clienteId?: number | null;
-  clienteNombre?: string | null;
   total: number;
   metodoPago: string;
   anulada: boolean;
@@ -244,7 +250,9 @@ export interface Usuario {
   email: string;
   nombre: string;
   apellido: string;
+  nombreUsuario?: string;
   rolId: number;
+  rolNombre?: string;
   rol?: Rol;
   activo: boolean;
   fechaCreacion: string;

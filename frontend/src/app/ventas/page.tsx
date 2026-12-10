@@ -1,16 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { api } from "@/services/api";
-import { Cliente, Producto, Venta } from "@/types";
+import { useAuth } from "@/lib/AuthProvider";
+import { fmtFecha } from "@/lib/fechas";
+import { Producto, Venta } from "@/types";
 
 interface DetalleForm {
   productoId: string;
   cantidad: string;
+  /** Datos del producto al seleccionarlo (precio y stock para cálculos y validación). */
+  producto?: Producto;
 }
 
 interface VentaFormData {
-  clienteId: string; // "" = sin cliente (RF-045: asociación opcional)
   metodoPago: string;
   detalles: DetalleForm[];
 }
@@ -20,7 +23,6 @@ const METODOS_PAGO = ["Efectivo", "Débito", "Crédito", "Transferencia"]; // RF
 const emptyDetalle: DetalleForm = { productoId: "", cantidad: "" };
 
 const emptyForm: VentaFormData = {
-  clienteId: "",
   metodoPago: "Efectivo",
   detalles: [{ ...emptyDetalle }],
 };
@@ -29,19 +31,176 @@ const fmtMoney = (n: number) => `$${n.toLocaleString("es-AR", { minimumFractionD
 
 interface FiltrosVentas {
   numero: string;
-  cliente: string;
   vendedor: string;
   pago: string;
   // "" = todas; "vigentes" = no anuladas; "anuladas" = anuladas (RF-050).
   estado: string;
 }
 
-const emptyFiltros: FiltrosVentas = { numero: "", cliente: "", vendedor: "", pago: "", estado: "" };
+const emptyFiltros: FiltrosVentas = { numero: "", vendedor: "", pago: "", estado: "" };
+
+const etiquetaProducto = (p: Producto) => `${p.nombre} (${p.codigo})`;
+
+/** Combobox de una línea: texto + desplegable de coincidencias en un solo control. */
+function ComboboxProducto({
+  id,
+  value,
+  onSelect,
+}: {
+  id: string;
+  value: Producto | null;
+  onSelect: (producto: Producto) => void;
+}) {
+  const [texto, setTexto] = useState(value ? etiquetaProducto(value) : "");
+  const [consulta, setConsulta] = useState("");
+  const [resultados, setResultados] = useState<Producto[]>([]);
+  const [abierta, setAbierta] = useState(false);
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [activo, setActivo] = useState(-1);
+  const seq = useRef(0);
+  const listaId = `${id}-lista`;
+
+  useEffect(() => {
+    const q = consulta.trim();
+    if (q.length < 2) return;
+    const actual = ++seq.current;
+    const timer = setTimeout(async () => {
+      try {
+        const data = await api.get<Producto[]>(
+          `/api/Productos/buscar?nombre=${encodeURIComponent(q)}`
+        );
+        if (actual !== seq.current) return;
+        // Nunca se ofrece un producto dado de baja (el backend lo rechazaría
+        // al confirmar la venta). `activo !== false`: para Empleado el backend
+        // oculta el estado y envía null, que sí debe mostrarse.
+        const activos = data.filter((p) => p.activo !== false);
+        setResultados(activos);
+        setActivo(activos.length ? 0 : -1);
+        setError(null);
+      } catch {
+        if (actual === seq.current) {
+          setResultados([]);
+          setActivo(-1);
+          setError("No se pudo buscar productos.");
+        }
+      } finally {
+        if (actual === seq.current) setCargando(false);
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [consulta]);
+
+  const handleChange = (valor: string) => {
+    setTexto(valor);
+    setConsulta(valor);
+    setAbierta(true);
+    setActivo(-1);
+    if (valor.trim().length < 2) {
+      seq.current += 1;
+      setResultados([]);
+      setCargando(false);
+      setError(null);
+    } else {
+      setCargando(true);
+      setError(null);
+    }
+  };
+
+  const elegir = (producto: Producto) => {
+    onSelect(producto);
+    setTexto(etiquetaProducto(producto));
+    setConsulta("");
+    seq.current += 1;
+    setResultados([]);
+    setAbierta(false);
+    setActivo(-1);
+    setCargando(false);
+    setError(null);
+  };
+
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setAbierta(true);
+      setActivo((a) => (resultados.length ? Math.min(a + 1, resultados.length - 1) : -1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActivo((a) => (resultados.length ? Math.max(a - 1, 0) : -1));
+    } else if (e.key === "Enter" && abierta && activo >= 0 && resultados[activo]) {
+      e.preventDefault();
+      elegir(resultados[activo]);
+    } else if (e.key === "Escape") {
+      setAbierta(false);
+      setActivo(-1);
+    }
+  };
+
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        type="text"
+        role="combobox"
+        aria-expanded={abierta}
+        aria-controls={listaId}
+        aria-autocomplete="list"
+        aria-activedescendant={abierta && activo >= 0 ? `${id}-opcion-${activo}` : undefined}
+        autoComplete="off"
+        value={texto}
+        placeholder="Nombre o código (mín. 2 caracteres)"
+        onChange={(e) => handleChange(e.target.value)}
+        onFocus={() => {
+          if (texto.trim().length >= 2) setAbierta(true);
+        }}
+        onBlur={() => setAbierta(false)}
+        onKeyDown={handleKeyDown}
+        className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+      />
+      {abierta && (
+        <ul
+          id={listaId}
+          role="listbox"
+          aria-label="Productos coincidentes"
+          className="absolute z-20 mt-1 w-full max-h-56 overflow-y-auto border border-gray-200 rounded-md bg-white shadow-lg"
+        >
+          {cargando && (
+            <li className="px-2 py-1.5 text-xs text-gray-500" role="presentation">
+              Buscando productos...
+            </li>
+          )}
+          {!cargando && error && (
+            <li className="px-2 py-1.5 text-xs text-red-600" role="presentation">{error}</li>
+          )}
+          {!cargando && !error && resultados.length === 0 && texto.trim().length >= 2 && (
+            <li className="px-2 py-1.5 text-xs text-gray-500" role="presentation">
+              Sin coincidencias
+            </li>
+          )}
+          {resultados.map((p, i) => (
+            <li
+              key={p.id}
+              id={`${id}-opcion-${i}`}
+              role="option"
+              aria-selected={value?.id === p.id}
+              className={`px-2 py-1.5 text-sm cursor-pointer ${
+                i === activo ? "bg-blue-50 text-blue-800" : "text-gray-900 hover:bg-gray-50"
+              }`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => elegir(p)}
+            >
+              {etiquetaProducto(p)} — {fmtMoney(p.precioVenta)} — stock: {p.stockActual}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export default function VentasPage() {
+  const { tienePermiso } = useAuth();
   const [ventas, setVentas] = useState<Venta[]>([]);
-  const [clientes, setClientes] = useState<Cliente[]>([]);
-  const [productos, setProductos] = useState<Producto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -72,16 +231,12 @@ export default function VentasPage() {
     }
   }, []);
 
-  // Carga de productos: se reutiliza tras una venta exitosa para que el
-  // stock mostrado no quede desactualizado (se llama fuera del efecto).
-  const loadProductos = useCallback(async () => {
-    try {
-      const data = await api.get<Producto[]>("/api/Productos");
-      setProductos(data);
-    } catch {
-      // La carga tolera el error (mismo criterio que la carga inicial).
-    }
-  }, []);
+  // Productos elegidos en las líneas (con precio y stock), sin duplicados.
+  const productos = useMemo(() => {
+    const porId = new Map<number, Producto>();
+    for (const d of form.detalles) if (d.producto) porId.set(d.producto.id, d.producto);
+    return Array.from(porId.values());
+  }, [form.detalles]);
 
   // Carga inicial (RF-048). Fetch encadenado en el efecto: no invocar setState
   // de forma directa dentro del mismo (react-hooks/set-state-in-effect).
@@ -93,14 +248,6 @@ export default function VentasPage() {
         setError(err instanceof Error ? err.message : "Error al cargar las ventas")
       )
       .finally(() => setLoading(false));
-    api
-      .get<Cliente[]>("/api/Clientes")
-      .then(setClientes)
-      .catch(() => undefined);
-    api
-      .get<Producto[]>("/api/Productos")
-      .then(setProductos)
-      .catch(() => undefined);
   }, []);
 
   const openCreate = () => {
@@ -130,10 +277,14 @@ export default function VentasPage() {
     setForm({ ...form, detalles });
   };
 
+  // Guarda el producto elegido en su línea (id, precio y stock).
+  const handleProductoSelect = (index: number, producto: Producto) => {
+    updateDetalle(index, { productoId: String(producto.id), producto });
+  };
+
   const handleSearch = () =>
     setFiltrosAplicados({
       numero: filtros.numero.trim(),
-      cliente: filtros.cliente.trim(),
       vendedor: filtros.vendedor.trim(),
       pago: filtros.pago.trim(),
       estado: filtros.estado,
@@ -149,11 +300,6 @@ export default function VentasPage() {
     const f = filtrosAplicados;
     if (f.numero && !String(v.id).includes(f.numero)) return false;
     if (
-      f.cliente &&
-      !(v.clienteNombre ?? "").toLocaleLowerCase().includes(f.cliente.toLocaleLowerCase())
-    )
-      return false;
-    if (
       f.vendedor &&
       !v.usuarioNombre.toLocaleLowerCase().includes(f.vendedor.toLocaleLowerCase())
     )
@@ -165,6 +311,14 @@ export default function VentasPage() {
     if (f.estado === "anuladas" && !v.anulada) return false;
     return true;
   });
+
+  // Orden de presentación: las activas primero y las anuladas después de
+  // todas ellas, conservando dentro de cada grupo el orden actual (partición
+  // estable de la lista ya filtrada; no toca estados, fechas ni registros).
+  const ventasOrdenadas = [
+    ...ventasFiltradas.filter((v) => !v.anulada),
+    ...ventasFiltradas.filter((v) => v.anulada),
+  ];
 
   // Total estimado en pantalla (referencia): el backend calcula el definitivo
   // con el precio vigente (RF-042, RF-043).
@@ -195,9 +349,9 @@ export default function VentasPage() {
   const handleSubmit = async () => {
     setFormError(null);
 
-    if (!form.metodoPago) return setFormError("El método de pago es requerido (RF-044).");
+    if (!form.metodoPago) return setFormError("El método de pago es requerido.");
     if (form.detalles.length === 0)
-      return setFormError("La venta debe tener al menos un producto (RF-041).");
+      return setFormError("La venta debe tener al menos un producto.");
 
     const detalles: { productoId: number; cantidad: number }[] = [];
     const requeridoPorProducto = new Map<number, { producto: Producto; cantidad: number }>();
@@ -232,14 +386,13 @@ export default function VentasPage() {
     setSaving(true);
     try {
       const venta = await api.post<Venta>("/api/Ventas", {
-        clienteId: form.clienteId ? Number(form.clienteId) : null,
         metodoPago: form.metodoPago,
         detalles,
       });
       setInfo(`Venta #${venta.id} registrada por ${fmtMoney(venta.total)}. Stock actualizado.`);
       closeForm();
       await loadVentas();
-      await loadProductos();
+      // Sin descarga del catálogo: la próxima búsqueda trae datos frescos.
       setTimeout(() => setInfo(null), 4000);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : "Error al registrar la venta");
@@ -250,7 +403,7 @@ export default function VentasPage() {
 
   // Anulación (RF-050): conserva la información y restituye el stock.
   const handleAnular = async (venta: Venta) => {
-    if (!confirm(`¿Anular la venta #${venta.id} por ${fmtMoney(venta.total)}? Se restituirá el stock.`)) {
+    if (!confirm(`¿Anular la venta #${venta.id} por ${fmtMoney(venta.total)}?\n\nSe restituirá el stock y, si la caja donde se registró ya se cerró, el egreso compensador se hará en la caja abierta actual. Si no hay caja abierta, no se anulará nada.`)) {
       return;
     }
     setError(null);
@@ -265,6 +418,30 @@ export default function VentasPage() {
     }
   };
 
+  // Reactivación: sólo cambia el estado de la venta (mismo permiso que la
+  // anulación). No modifica stock, caja, importes ni detalles.
+  const handleReactivar = async (venta: Venta) => {
+    if (
+      !confirm(
+        `¿Reactivar la venta #${venta.id} por ${fmtMoney(venta.total)}?\n\n` +
+          "La venta volverá a figurar como activa. No se modificarán stock, " +
+          "caja ni importes."
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await api.put(`/api/Ventas/${venta.id}/reactivar`, {});
+      setInfo(`Venta #${venta.id} reactivada.`);
+      if (detalle?.id === venta.id) setDetalle(null);
+      await loadVentas();
+      setTimeout(() => setInfo(null), 4000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Error al reactivar la venta");
+    }
+  };
+
   const verDetalle = async (id: number) => {
     setError(null);
     try {
@@ -275,18 +452,18 @@ export default function VentasPage() {
     }
   };
 
-  const fmtFecha = (iso: string) => new Date(iso).toLocaleString("es-AR");
-
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
-        <h1 className="text-2xl font-bold text-gray-800">Ventas</h1>
-        <button
-          onClick={openCreate}
-          className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors text-sm"
-        >
-          Nueva venta
-        </button>
+        <h1 className="text-2xl font-bold text-black">Ventas</h1>
+        {tienePermiso("ventas.crear") && (
+          <button
+            onClick={openCreate}
+            className="bg-blue-600 text-white px-4 py-2 rounded-md hover:bg-blue-700 transition-colors text-sm"
+          >
+            Nueva venta
+          </button>
+        )}
       </div>
 
       {loading && <p className="text-gray-600">Cargando ventas...</p>}
@@ -316,27 +493,8 @@ export default function VentasPage() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
             <div>
-              <label htmlFor="v-cliente" className="block text-sm font-medium text-gray-700 mb-1">
-                Cliente (opcional — RF-045)
-              </label>
-              <select
-                id="v-cliente"
-                value={form.clienteId}
-                onChange={(e) => setForm({ ...form, clienteId: e.target.value })}
-                className="w-full px-3 py-2 border border-gray-300 rounded-md text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              >
-                <option value="">Sin cliente</option>
-                {clientes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nombre} {c.apellido}
-                    {c.documento ? ` (${c.documento})` : ""}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
               <label htmlFor="v-metodo" className="block text-sm font-medium text-gray-700 mb-1">
-                Método de pago * (RF-044)
+                Método de pago *
               </label>
               <select
                 id="v-metodo"
@@ -353,7 +511,7 @@ export default function VentasPage() {
             </div>
           </div>
 
-          <p className="text-sm font-medium text-gray-700 mb-2">Productos vendidos * (RF-041)</p>
+          <p className="text-sm font-medium text-gray-700 mb-2">Productos vendidos *</p>
           <div className="space-y-2 mb-3">
             {form.detalles.map((d, i) => {
               const producto = productos.find((p) => String(p.id) === d.productoId);
@@ -365,20 +523,11 @@ export default function VentasPage() {
                     <label htmlFor={`v-prod-${i}`} className="block text-xs text-gray-600 mb-1">
                       Producto
                     </label>
-                    <select
+                    <ComboboxProducto
                       id={`v-prod-${i}`}
-                      value={d.productoId}
-                      onChange={(e) => updateDetalle(i, { productoId: e.target.value })}
-                      className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                    >
-                      <option value="">Seleccionar</option>
-                      {productos.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.nombre} ({p.codigo}) — {fmtMoney(p.precioVenta)} — stock:{" "}
-                          {p.stockActual}
-                        </option>
-                      ))}
-                    </select>
+                      value={d.producto ?? null}
+                      onSelect={(producto) => handleProductoSelect(i, producto)}
+                    />
                   </div>
                   <div className="w-24">
                     <label htmlFor={`v-cant-${i}`} className="block text-xs text-gray-600 mb-1">
@@ -421,7 +570,7 @@ export default function VentasPage() {
             </button>
             <span className="text-sm text-gray-700">
               Total estimado: <strong>{fmtMoney(totalEstimado)}</strong>
-              <span className="text-gray-400 text-xs"> (el definitivo lo calcula el backend — RF-043)</span>
+              <span className="text-gray-400 text-xs"> (el definitivo lo calcula el backend)</span>
             </span>
           </div>
 
@@ -459,44 +608,45 @@ export default function VentasPage() {
             </button>
           </div>
           <p className="text-sm text-gray-600 mb-3">
-            {fmtFecha(detalle.fecha)} · Vendedor: {detalle.usuarioNombre} · Cliente:{" "}
-            {detalle.clienteNombre || "Sin cliente"} · {detalle.metodoPago}
+            {fmtFecha(detalle.fecha)} · Vendedor: {detalle.usuarioNombre} · {detalle.metodoPago}
             {detalle.anulada ? " · ANULADA" : ""}
           </p>
-          <table className="min-w-full divide-y divide-gray-200">
-            <thead className="bg-gray-50">
-              <tr>
-                <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700">Producto</th>
-                <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Cantidad</th>
-                <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Precio unitario</th>
-                <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Subtotal</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
-              {detalle.detalles.map((d, i) => (
-                <tr key={d.id ?? i}>
-                  <td className="px-3 py-2 text-sm text-gray-900">{d.productoNombre}</td>
-                  <td className="px-3 py-2 text-sm text-gray-900 text-right">{d.cantidad}</td>
-                  <td className="px-3 py-2 text-sm text-gray-600 text-right">{fmtMoney(d.precioUnitario)}</td>
-                  <td className="px-3 py-2 text-sm text-gray-900 text-right">{fmtMoney(d.subtotal)}</td>
+          <div className="overflow-x-auto rounded-lg border border-gray-200">
+            <table className="min-w-full divide-y divide-gray-200">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-3 py-2 text-left text-sm font-semibold text-gray-700">Producto</th>
+                  <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Cantidad</th>
+                  <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Precio unitario</th>
+                  <th className="px-3 py-2 text-right text-sm font-semibold text-gray-700">Subtotal</th>
                 </tr>
-              ))}
-            </tbody>
-            <tfoot>
-              <tr className="bg-gray-50">
-                <td colSpan={3} className="px-3 py-2 text-sm font-semibold text-gray-700 text-right">
-                  Total (RF-043)
-                </td>
-                <td className="px-3 py-2 text-sm font-bold text-gray-900 text-right">
-                  {fmtMoney(detalle.total)}
-                </td>
-              </tr>
-            </tfoot>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-gray-100">
+                {detalle.detalles.map((d, i) => (
+                  <tr key={d.id ?? i}>
+                    <td className="px-3 py-2 text-sm text-gray-900">{d.productoNombre}</td>
+                    <td className="px-3 py-2 text-sm text-gray-900 text-right">{d.cantidad}</td>
+                    <td className="px-3 py-2 text-sm text-gray-600 text-right">{fmtMoney(d.precioUnitario)}</td>
+                    <td className="px-3 py-2 text-sm text-gray-900 text-right">{fmtMoney(d.subtotal)}</td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-gray-50">
+                  <td colSpan={3} className="px-3 py-2 text-sm font-semibold text-gray-700 text-right">
+                    Total
+                  </td>
+                  <td className="px-3 py-2 text-sm font-bold text-gray-900 text-right">
+                    {fmtMoney(detalle.total)}
+                  </td>
+                </tr>
+              </tfoot>
+            </table>
+          </div>
         </div>
       )}
 
-      {/* Búsqueda por número, cliente, vendedor, pago y estado (client-side) */}
+      {/* Búsqueda por número, vendedor, pago y estado (client-side) */}
       <div className="mb-6 bg-white border border-gray-200 rounded-lg p-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div>
@@ -511,20 +661,6 @@ export default function VentasPage() {
               onKeyDown={(e) => e.key === "Enter" && handleSearch()}
               className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
               placeholder="Ej: 12"
-            />
-          </div>
-          <div>
-            <label htmlFor="f-venta-cliente" className="block text-xs font-medium text-gray-600 mb-1">
-              Cliente
-            </label>
-            <input
-              id="f-venta-cliente"
-              type="text"
-              value={filtros.cliente}
-              onChange={(e) => setFiltros({ ...filtros, cliente: e.target.value })}
-              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
-              className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              placeholder="Buscar por cliente"
             />
           </div>
           <div>
@@ -545,15 +681,19 @@ export default function VentasPage() {
             <label htmlFor="f-venta-pago" className="block text-xs font-medium text-gray-600 mb-1">
               Método de pago
             </label>
-            <input
+            <select
               id="f-venta-pago"
-              type="text"
               value={filtros.pago}
               onChange={(e) => setFiltros({ ...filtros, pago: e.target.value })}
-              onKeyDown={(e) => e.key === "Enter" && handleSearch()}
               className="w-full px-2 py-1.5 border border-gray-300 rounded-md text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-              placeholder="Ej: efectivo, débito, crédito, transferencia"
-            />
+            >
+              <option value="">Todos</option>
+              {METODOS_PAGO.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
           </div>
           <div>
             <label htmlFor="f-venta-estado" className="block text-xs font-medium text-gray-600 mb-1">
@@ -602,7 +742,6 @@ export default function VentasPage() {
               <tr>
                 <th className="px-3 py-3 text-left text-sm font-semibold text-gray-700">#</th>
                 <th className="px-3 py-3 text-left text-sm font-semibold text-gray-700">Fecha</th>
-                <th className="px-3 py-3 text-left text-sm font-semibold text-gray-700">Cliente</th>
                 <th className="px-3 py-3 text-left text-sm font-semibold text-gray-700">Vendedor</th>
                 <th className="px-3 py-3 text-left text-sm font-semibold text-gray-700">Pago</th>
                 <th className="px-3 py-3 text-right text-sm font-semibold text-gray-700">Total</th>
@@ -611,11 +750,10 @@ export default function VentasPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100">
-              {ventasFiltradas.map((v) => (
+              {ventasOrdenadas.map((v) => (
                 <tr key={v.id} className="hover:bg-gray-50">
                   <td className="px-3 py-2 text-sm text-gray-900 font-mono">{v.id}</td>
                   <td className="px-3 py-2 text-sm text-gray-900">{fmtFecha(v.fecha)}</td>
-                  <td className="px-3 py-2 text-sm text-gray-600">{v.clienteNombre || "—"}</td>
                   <td className="px-3 py-2 text-sm text-gray-600">{v.usuarioNombre}</td>
                   <td className="px-3 py-2 text-sm text-gray-600">{v.metodoPago}</td>
                   <td className="px-3 py-2 text-sm text-gray-900 text-right">{fmtMoney(v.total)}</td>
@@ -637,13 +775,22 @@ export default function VentasPage() {
                     >
                       Detalle
                     </button>
-                    {!v.anulada && (
+                    {!v.anulada && tienePermiso("ventas.anular") && (
                       <button
                         onClick={() => handleAnular(v)}
                         className="text-red-600 hover:text-red-800"
-                        title="Anular venta (RF-050)"
+                        title="Anular venta"
                       >
                         Anular
+                      </button>
+                    )}
+                    {v.anulada && tienePermiso("ventas.anular") && (
+                      <button
+                        onClick={() => handleReactivar(v)}
+                        className="text-blue-600 hover:text-blue-800"
+                        title="Reactivar venta"
+                      >
+                        Reactivar
                       </button>
                     )}
                   </td>

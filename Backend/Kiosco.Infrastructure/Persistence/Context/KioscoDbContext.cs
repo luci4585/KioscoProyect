@@ -15,7 +15,6 @@ public class KioscoDbContext : DbContext
     public DbSet<RolPermiso> RolPermisos => Set<RolPermiso>();
     public DbSet<Rubro> Rubros => Set<Rubro>();
     public DbSet<Producto> Productos => Set<Producto>();
-    public DbSet<Cliente> Clientes => Set<Cliente>();
     public DbSet<Proveedor> Proveedores => Set<Proveedor>();
     public DbSet<Stock> Stocks => Set<Stock>();
     public DbSet<Venta> Ventas => Set<Venta>();
@@ -27,6 +26,7 @@ public class KioscoDbContext : DbContext
     public DbSet<ProductoProveedor> ProductoProveedores => Set<ProductoProveedor>();
     public DbSet<PagoProveedor> PagoProveedores => Set<PagoProveedor>();
     public DbSet<PagoProveedorAplicacion> PagoProveedorAplicaciones => Set<PagoProveedorAplicacion>();
+    public DbSet<MovimientoStock> MovimientosStock => Set<MovimientoStock>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

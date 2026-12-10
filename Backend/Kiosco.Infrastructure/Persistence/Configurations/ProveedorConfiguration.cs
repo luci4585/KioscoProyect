@@ -14,5 +14,11 @@ public class ProveedorConfiguration : IEntityTypeConfiguration<Proveedor>
         builder.Property(p => p.Telefono).HasMaxLength(20);
         builder.Property(p => p.Email).HasMaxLength(150);
         builder.Property(p => p.Direccion).HasMaxLength(200);
+
+        // CUIT normalizado (sólo dígitos, lo garantiza el servicio) único
+        // ENTRE ACTIVOS E INACTIVOS: si no, dar de baja un proveedor y
+        // crear otro con el mismo CUIT partiría la cuenta corriente.
+        // PostgreSQL permite varios NULL (campo opcional).
+        builder.HasIndex(p => p.Cuit).IsUnique();
     }
 }

@@ -33,4 +33,13 @@ public interface IPagoProveedorService
     /// que la aplicación manual.
     /// </summary>
     Task<CuentaCorrienteDto> AplicarAutomaticaAsync(int pagoId);
+
+    /// <summary>
+    /// Reversión controlada de un pago (atómica): conserva el pago original y
+    /// sus aplicaciones como historial, deja de computarlos en la cuenta
+    /// corriente y compensa el egreso de caja con un ingreso identificado.
+    /// No se puede revertir dos veces. Requiere caja abierta sólo cuando el
+    /// pago tuvo egreso de caja.
+    /// </summary>
+    Task<PagoProveedorDto> RevertirAsync(int pagoId, string? motivo, int usuarioId);
 }

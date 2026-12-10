@@ -11,7 +11,7 @@ namespace Kiosco.Tests.UnitTests;
 
 /// <summary>
 /// Tests de servicio de ventas — Etapa 9 (RoadMap §12; RF-040 a RF-050).
-/// Cálculos, stock insuficiente, persistencia, stock, cliente, usuario y anulación.
+/// Cálculos, stock insuficiente, persistencia, stock, usuario y anulación.
 /// Sobre base de datos en memoria (SDD §30.10).
 /// </summary>
 public class VentaServiceTests : IDisposable
@@ -30,7 +30,6 @@ public class VentaServiceTests : IDisposable
             new VentaRepository(_context),
             new ProductoRepository(_context),
             new StockRepository(_context),
-            new ClienteRepository(_context),
             new CajaRepository(_context),
             new MovimientoCajaRepository(_context));
     }
@@ -69,18 +68,6 @@ public class VentaServiceTests : IDisposable
         _context.Usuarios.Add(usuario);
         await _context.SaveChangesAsync();
         return usuario.Id;
-    }
-
-    private async Task<int> SeedClienteAsync(
-        string nombre = "Cliente", string apellido = "Ejemplo", bool activo = true)
-    {
-        var cliente = new Cliente
-        {
-            Nombre = nombre, Apellido = apellido, Documento = "30111222", Activo = activo
-        };
-        _context.Clientes.Add(cliente);
-        await _context.SaveChangesAsync();
-        return cliente.Id;
     }
 
     private async Task<int> SeedProductoAsync(
@@ -133,6 +120,29 @@ public class VentaServiceTests : IDisposable
         venta.Detalles.Should().HaveCount(2);
         venta.Detalles.Single(d => d.ProductoId == productoA).Subtotal.Should().Be(200m, "RF-042");
         venta.Detalles.Single(d => d.ProductoId == productoB).Subtotal.Should().Be(150m, "RF-042");
+    }
+
+    [Fact]
+    public async Task CreateAsync_ProductoInactivo_LanzaBusinessRuleYSinVenta()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var productoId = await SeedProductoAsync(stockCantidad: 10);
+        var producto = await _context.Productos.FindAsync(productoId);
+        producto!.Activo = false;
+        await _context.SaveChangesAsync();
+
+        var act = () => _service.CreateAsync(new VentaCreateDto
+        {
+            MetodoPago = "Efectivo",
+            Detalles = new List<DetalleVentaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 2 }
+            }
+        }, usuarioId);
+
+        await act.Should().ThrowAsync<BusinessRuleException>().WithMessage("*dado de baja*");
+        (await _context.Ventas.CountAsync()).Should().Be(0, "no se registra la venta");
+        (await _context.Stocks.SingleAsync(s => s.ProductoId == productoId)).Cantidad.Should().Be(10);
     }
 
     // ── RF-047 / RoadMap: descuento automático de stock ─────────────────────
@@ -226,7 +236,7 @@ public class VentaServiceTests : IDisposable
         stock.Cantidad.Should().Be(8, "el stock no debe modificarse");
     }
 
-    // ── RF-045 / RF-046: cliente y usuario vendedor ─────────────────────────
+    // ── RF-046: usuario vendedor ────────────────────────────────────────────
 
     [Fact]
     public async Task CreateAsync_RegistraElUsuarioVendedor()
@@ -245,91 +255,6 @@ public class VentaServiceTests : IDisposable
 
         venta.UsuarioId.Should().Be(usuarioId, "RF-046");
         venta.UsuarioNombre.Should().Be("Vendedor De Prueba", "RF-046: nombre del vendedor");
-    }
-
-    [Fact]
-    public async Task CreateAsync_AsociaElClienteRegistrado()
-    {
-        var usuarioId = await SeedUsuarioAsync();
-        var clienteId = await SeedClienteAsync("María", "Gómez");
-        var productoId = await SeedProductoAsync();
-
-        var venta = await _service.CreateAsync(new VentaCreateDto
-        {
-            ClienteId = clienteId,
-            MetodoPago = "Efectivo",
-            Detalles = new List<DetalleVentaCreateDto>
-            {
-                new() { ProductoId = productoId, Cantidad = 1 }
-            }
-        }, usuarioId);
-
-        venta.ClienteId.Should().Be(clienteId, "RF-045");
-        venta.ClienteNombre.Should().Be("María Gómez", "RF-045");
-    }
-
-    [Fact]
-    public async Task CreateAsync_SinCliente_EsValido()
-    {
-        var usuarioId = await SeedUsuarioAsync();
-        var productoId = await SeedProductoAsync();
-
-        var venta = await _service.CreateAsync(new VentaCreateDto
-        {
-            ClienteId = null,
-            MetodoPago = "Efectivo",
-            Detalles = new List<DetalleVentaCreateDto>
-            {
-                new() { ProductoId = productoId, Cantidad = 1 }
-            }
-        }, usuarioId);
-
-        venta.ClienteId.Should().BeNull("RF-045: la asociación de cliente es opcional");
-        (await _context.Ventas.CountAsync()).Should().Be(1,
-            "regresión: la venta sin cliente se persiste igual");
-    }
-
-    [Fact]
-    public async Task CreateAsync_ClienteInactivo_LanzaBusinessRule()
-    {
-        var usuarioId = await SeedUsuarioAsync();
-        var clienteId = await SeedClienteAsync("Cliente", "Dado de baja", activo: false);
-        var productoId = await SeedProductoAsync();
-
-        var act = () => _service.CreateAsync(new VentaCreateDto
-        {
-            ClienteId = clienteId,
-            MetodoPago = "Efectivo",
-            Detalles = new List<DetalleVentaCreateDto>
-            {
-                new() { ProductoId = productoId, Cantidad = 1 }
-            }
-        }, usuarioId);
-
-        await act.Should().ThrowAsync<BusinessRuleException>(
-            "un cliente dado de baja no puede asociarse a una venta");
-        (await _context.Ventas.CountAsync()).Should().Be(0);
-    }
-
-    [Fact]
-    public async Task CreateAsync_ClienteInexistente_LanzaEntityNotFound()
-    {
-        var usuarioId = await SeedUsuarioAsync();
-        var productoId = await SeedProductoAsync();
-
-        var act = () => _service.CreateAsync(new VentaCreateDto
-        {
-            ClienteId = 9999,
-            MetodoPago = "Efectivo",
-            Detalles = new List<DetalleVentaCreateDto>
-            {
-                new() { ProductoId = productoId, Cantidad = 1 }
-            }
-        }, usuarioId);
-
-        await act.Should().ThrowAsync<EntityNotFoundException>(
-            "RF-045: el cliente debe estar registrado");
-        (await _context.Ventas.CountAsync()).Should().Be(0);
     }
 
     [Fact]
@@ -455,6 +380,71 @@ public class VentaServiceTests : IDisposable
         await act.Should().ThrowAsync<EntityNotFoundException>();
     }
 
+    [Fact]
+    public async Task AnularAsync_SinFilaDeStock_CreaLaFilaConLoRestituido()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var productoId = await SeedProductoAsync(stockCantidad: 10);
+        var venta = await _service.CreateAsync(new VentaCreateDto
+        {
+            MetodoPago = "Efectivo",
+            Detalles = new List<DetalleVentaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 4 }
+            }
+        }, usuarioId);
+
+        // Fila de stock ausente (producto sin alta en compras): la anulación
+        // debe crearla con lo restituido en lugar de descartarlo en silencio.
+        var stock = await _context.Stocks.FirstAsync(s => s.ProductoId == productoId);
+        _context.Stocks.Remove(stock);
+        await _context.SaveChangesAsync();
+
+        await _service.AnularAsync(venta.Id, usuarioId);
+
+        var restituido = await _context.Stocks.SingleAsync(s => s.ProductoId == productoId);
+        restituido.Cantidad.Should().Be(4, "la reposición no se pierde sin fila previa");
+    }
+
+    // ── Compuerta de caja en la creación de la venta ─────────────────────────
+
+    [Fact]
+    public async Task CrearConEfectos_CajaYaCerrada_LanzaBusinessRuleSinDatosParciales()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var productoId = await SeedProductoAsync(stockCantidad: 10);
+        var cajaId = await SeedCajaAbiertaAsync(usuarioId);
+        var caja = await _context.Cajas.FindAsync(cajaId);
+        caja!.Abierta = false;
+        await _context.SaveChangesAsync();
+
+        var repo = new VentaRepository(_context);
+        var venta = new Venta
+        {
+            Fecha = DateTime.UtcNow,
+            UsuarioId = usuarioId,
+            MetodoPago = "Efectivo",
+            Total = 100
+        };
+        var movimiento = new MovimientoCaja
+        {
+            CajaId = cajaId,
+            Fecha = DateTime.UtcNow,
+            TipoMovimiento = "Ingreso",
+            Monto = 100,
+            UsuarioId = usuarioId
+        };
+
+        var act = () => repo.CrearConEfectosAsync(
+            venta, new Dictionary<int, int> { [productoId] = 1 }, movimiento);
+
+        await act.Should().ThrowAsync<BusinessRuleException>(
+            "el re-chequeo bajo la compuerta impide mover una caja cerrada");
+        _context.Ventas.Should().BeEmpty("sin movimiento de caja no queda venta a medias");
+        var stock = await _context.Stocks.SingleAsync(s => s.ProductoId == productoId);
+        stock.Cantidad.Should().Be(10, "el stock no se toca");
+    }
+
     // ── RF-053 / RF-050: asociación de ventas con caja ──────────────────────
 
     [Fact]
@@ -534,7 +524,50 @@ public class VentaServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task AnularAsync_ConCajaCerrada_NoModificaElMovimiento()
+    public async Task AnularAsync_ConCajaCerrada_CompensaEnLaCajaAbiertaActual()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var cajaViejaId = await SeedCajaAbiertaAsync(usuarioId);
+        var productoId = await SeedProductoAsync(stockCantidad: 50);
+        var venta = await _service.CreateAsync(new VentaCreateDto
+        {
+            MetodoPago = "Efectivo",
+            Detalles = new List<DetalleVentaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 1 }
+            }
+        }, usuarioId);
+
+        // Se cierra el período de la venta y se abre otra caja (M10).
+        var cajaVieja = await _context.Cajas.FindAsync(cajaViejaId);
+        cajaVieja!.Abierta = false;
+        await _context.SaveChangesAsync();
+        var cajaNuevaId = await SeedCajaAbiertaAsync(usuarioId, montoInicial: 500);
+
+        await _service.AnularAsync(venta.Id, usuarioId);
+
+        // El cierre histórico queda intacto: sólo su ingreso original.
+        (await _context.MovimientosCaja.CountAsync(m => m.CajaId == cajaViejaId))
+            .Should().Be(1, "M10: un período cerrado no se modifica");
+
+        // El compensador entra en la caja ABiertA actual, identificado y sin
+        // VentaId (el índice único lo reserva para el ingreso original).
+        var compensador = await _context.MovimientosCaja
+            .SingleAsync(m => m.CajaId == cajaNuevaId);
+        compensador.TipoMovimiento.Should().Be("Egreso");
+        compensador.Monto.Should().Be(100m, "RF-050: ajuste por el total de la venta");
+        compensador.Descripcion.Should().Be($"Anulación venta #{venta.Id}");
+        compensador.VentaId.Should().BeNull();
+        compensador.UsuarioId.Should().Be(usuarioId, "RF-052");
+
+        var enDb = await _context.Ventas.IgnoreQueryFilters().FirstAsync(v => v.Id == venta.Id);
+        enDb.Anulada.Should().BeTrue();
+        var stock = await _context.Stocks.SingleAsync(s => s.ProductoId == productoId);
+        stock.Cantidad.Should().Be(50, "RF-050: se repone la unidad vendida (50 − 1 + 1)");
+    }
+
+    [Fact]
+    public async Task AnularAsync_ConCajaCerradaSinCajaAbierta_NoDejaCambiosParciales()
     {
         var usuarioId = await SeedUsuarioAsync();
         var cajaId = await SeedCajaAbiertaAsync(usuarioId);
@@ -548,14 +581,137 @@ public class VentaServiceTests : IDisposable
             }
         }, usuarioId);
 
-        // Se cierra el período antes de la anulación.
+        // Período cerrado y SIN caja abierta: no hay dónde compensar.
         var caja = await _context.Cajas.FindAsync(cajaId);
         caja!.Abierta = false;
         await _context.SaveChangesAsync();
 
+        var act = () => _service.AnularAsync(venta.Id, usuarioId);
+
+        await act.Should().ThrowAsync<BusinessRuleException>(
+            "M10: sin caja abierta la anulación se impide con mensaje claro");
+        var enDb = await _context.Ventas.IgnoreQueryFilters().FirstAsync(v => v.Id == venta.Id);
+        enDb.Anulada.Should().BeFalse("no puede quedar la venta anulada sin compensación");
+        var stock = await _context.Stocks.SingleAsync(s => s.ProductoId == productoId);
+        stock.Cantidad.Should().Be(49, "el stock no se toca");
+    }
+
+    // ── Historial de movimientos de stock ────────────────────────────────────
+
+    [Fact]
+    public async Task CreateAsync_DejaLaVentaEnElHistorialDeStock()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var productoId = await SeedProductoAsync(stockCantidad: 10);
+
+        var venta = await _service.CreateAsync(new VentaCreateDto
+        {
+            MetodoPago = "Efectivo",
+            Detalles = new List<DetalleVentaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 2 }
+            }
+        }, usuarioId);
+
+        var movimientos = await _context.MovimientosStock
+            .Where(m => m.ProductoId == productoId)
+            .ToListAsync();
+        movimientos.Should().ContainSingle();
+        movimientos[0].TipoMovimiento.Should().Be("Egreso");
+        movimientos[0].Cantidad.Should().Be(2);
+        movimientos[0].Origen.Should().Be("Venta");
+        movimientos[0].OrigenId.Should().Be(venta.Id, "referencia al registro de origen");
+        movimientos[0].UsuarioId.Should().Be(usuarioId);
+    }
+
+    [Fact]
+    public async Task AnularAsync_DejaLaReposicionEnElHistorialDeStock()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var productoId = await SeedProductoAsync(stockCantidad: 10);
+        var venta = await _service.CreateAsync(new VentaCreateDto
+        {
+            MetodoPago = "Efectivo",
+            Detalles = new List<DetalleVentaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 2 }
+            }
+        }, usuarioId);
+
         await _service.AnularAsync(venta.Id, usuarioId);
 
-        (await _context.MovimientosCaja.CountAsync(m => m.CajaId == cajaId))
-            .Should().Be(1, "RF-050: un período cerrado no se modifica");
+        var movimientos = await _context.MovimientosStock
+            .Where(m => m.ProductoId == productoId)
+            .OrderBy(m => m.Id)
+            .ToListAsync();
+        movimientos.Should().HaveCount(2, "la venta original se conserva y la anulación agrega la suya");
+        movimientos[0].Origen.Should().Be("Venta");
+        movimientos[1].Origen.Should().Be("AnulacionVenta");
+        movimientos[1].TipoMovimiento.Should().Be("Ingreso");
+        movimientos[1].Cantidad.Should().Be(2);
+        movimientos[1].OrigenId.Should().Be(venta.Id);
+        movimientos[1].UsuarioId.Should().Be(usuarioId);
+
+        // Reconstrucción: Σ ingresos − Σ egresos de los movimientos registrados
+        // (la apertura inicial del test no genera movimiento, queda aparte).
+        var saldo = movimientos.Sum(m => m.TipoMovimiento == "Ingreso" ? m.Cantidad : -m.Cantidad);
+        saldo.Should().Be(0, "la venta y su anulación se netean");
+        (await _context.Stocks.SingleAsync(s => s.ProductoId == productoId)).Cantidad
+            .Should().Be(10, "el stock vuelve al inicial del test");
+    }
+
+    // ── Reactivación (sólo el estado; sin efectos económicos) ───────────────
+
+    [Fact]
+    public async Task ReactivarAsync_MarcaLaVentaComoActiva_SinTocarStockNiCaja()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        await SeedCajaAbiertaAsync(usuarioId);
+        var productoId = await SeedProductoAsync(stockCantidad: 10);
+        var venta = await _service.CreateAsync(new VentaCreateDto
+        {
+            MetodoPago = "Efectivo",
+            Detalles = new List<DetalleVentaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 2 }
+            }
+        }, usuarioId);
+        await _service.AnularAsync(venta.Id, usuarioId);
+
+        var stockTrasAnular = (await _context.Stocks.SingleAsync(s => s.ProductoId == productoId)).Cantidad;
+        var movimientosTrasAnular = await _context.MovimientosCaja.CountAsync();
+        var detallesTrasAnular = await _context.DetallesVenta.CountAsync(d => d.VentaId == venta.Id);
+
+        await _service.ReactivarAsync(venta.Id);
+
+        var enDb = await _context.Ventas.IgnoreQueryFilters().FirstAsync(v => v.Id == venta.Id);
+        enDb.Anulada.Should().BeFalse("la venta vuelve a figurar como activa");
+        enDb.Total.Should().Be(venta.Total, "los importes no cambian");
+        (await _context.Stocks.SingleAsync(s => s.ProductoId == productoId)).Cantidad
+            .Should().Be(stockTrasAnular, "reactivar no vuelve a descontar stock");
+        (await _context.MovimientosCaja.CountAsync()).Should()
+            .Be(movimientosTrasAnular, "reactivar no crea ni duplica movimientos de caja");
+        (await _context.DetallesVenta.CountAsync(d => d.VentaId == venta.Id))
+            .Should().Be(detallesTrasAnular, "los detalles no se duplican");
+    }
+
+    [Fact]
+    public async Task ReactivarAsync_VentaActiva_LanzaBusinessRule()
+    {
+        var usuarioId = await SeedUsuarioAsync();
+        var productoId = await SeedProductoAsync();
+        var venta = await _service.CreateAsync(new VentaCreateDto
+        {
+            MetodoPago = "Efectivo",
+            Detalles = new List<DetalleVentaCreateDto>
+            {
+                new() { ProductoId = productoId, Cantidad = 1 }
+            }
+        }, usuarioId);
+
+        var act = () => _service.ReactivarAsync(venta.Id);
+
+        await act.Should().ThrowAsync<BusinessRuleException>(
+            "una venta que ya está activa no se reactiva dos veces");
     }
 }

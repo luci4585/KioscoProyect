@@ -3,6 +3,7 @@ using Kiosco.Application.Interfaces;
 using Kiosco.Application.Mappings;
 using Kiosco.Domain.Entities;
 using Kiosco.Domain.Exceptions;
+using Kiosco.Domain.Fechas;
 using Kiosco.Domain.Interfaces;
 
 namespace Kiosco.Application.Services;
@@ -13,9 +14,20 @@ namespace Kiosco.Application.Services;
 /// Nota de costo (RF-065): el esquema no guarda el costo histórico por
 /// detalle de venta, por lo que el costo de lo vendido se calcula con el
 /// costo vigente del producto (cantidad × costo actual).
+///
+/// Zona horaria de negocio (decisión del responsable): los "días" de los
+/// informes son días en America/Argentina/Buenos_Aires; el almacenamiento
+/// sigue siendo UTC (ver <see cref="FechaNegocio"/>).
 /// </summary>
 public class InformeService : IInformeService
 {
+    /// <summary>
+    /// Límite de días para las exportaciones que generan una fila por día
+    /// (N+1: una consulta por día). Fuera de ese rango se pide un período
+    /// menor en lugar de dejar la exportación colgada.
+    /// </summary>
+    private const int MaximoDiasExportacionDiaria = 90;
+
     private readonly IVentaRepository _ventaRepository;
     private readonly ICajaRepository _cajaRepository;
     private readonly IIngresoMercaderiaRepository _ingresoRepository;
@@ -44,10 +56,12 @@ public class InformeService : IInformeService
         if (hasta.Date < desde.Date)
             throw new BusinessRuleException("El período es inválido: la fecha final es anterior a la inicial.");
 
-        // Npgsql exige Kind=Utc para 'timestamp with time zone': las fechas
-        // sólo se usan como días, se normalizan a UTC sin convertir la hora.
-        var d = DateTime.SpecifyKind(desde.Date, DateTimeKind.Utc);
-        return (d, d.AddDays(1));
+        // Días de negocio en hora argentina: el período comienza a las 00:00
+        // local del día 'desde' y termina en exclusivo a las 00:00 local del
+        // día siguiente a 'hasta'. Kind=Utc para Npgsql; el storage no cambia.
+        var d = FechaNegocio.InicioDiaUtc(desde);
+        var h = FechaNegocio.FinDiaUtcExclusivo(hasta);
+        return (d, h);
     }
 
     // RF-065: Ganancia = Total de ventas − Costo de productos vendidos.
@@ -75,18 +89,31 @@ public class InformeService : IInformeService
 
     public async Task<ResumenDiarioDto> GetResumenDiarioAsync(DateTime fecha)
     {
-        // Kind=Utc para los parámetros de Npgsql (ver Rango).
-        var desde = DateTime.SpecifyKind(fecha.Date, DateTimeKind.Utc);
-        var hasta = desde.AddDays(1);
+        // Día de negocio en hora argentina (ver FechaNegocio).
+        var desde = FechaNegocio.InicioDiaUtc(fecha);
+        var hasta = FechaNegocio.FinDiaUtcExclusivo(fecha);
 
-        var caja = (await _cajaRepository.GetByFechaAsync(desde)).FirstOrDefault();
-        if (caja != null)
-            caja = await _cajaRepository.GetWithMovimientosAsync(caja.Id) ?? caja;
+        // TODAS las cajas del día (puede haber más de una sesión si se cerró
+        // y reabrió): los ingresos/egresos se suman sobre todas; el monto
+        // inicial es el de la PRIMERA apertura del día y el monto final se
+        // deriva con RF-067 (inicial + ingresos − egresos).
+        var cajasDia = (await _cajaRepository.GetByFechaAsync(desde)).ToList();
+        var cajas = new List<Caja>();
+        foreach (var caja in cajasDia)
+            cajas.Add(await _cajaRepository.GetWithMovimientosAsync(caja.Id) ?? caja);
 
-        var ingresosCaja = caja?.Movimientos?
-            .Where(m => m.Activo && m.TipoMovimiento == "Ingreso").Sum(m => m.Monto) ?? 0;
-        var egresosCaja = caja?.Movimientos?
-            .Where(m => m.Activo && m.TipoMovimiento == "Egreso").Sum(m => m.Monto) ?? 0;
+        var ordenadas = cajas.OrderBy(c => c.FechaApertura).ToList();
+        var primera = ordenadas.FirstOrDefault();
+        var ultimaCerrada = ordenadas.LastOrDefault(c => !c.Abierta);
+
+        var ingresosCaja = cajas
+            .SelectMany(c => c.Movimientos ?? Enumerable.Empty<MovimientoCaja>())
+            .Where(m => m.Activo && m.TipoMovimiento == "Ingreso")
+            .Sum(m => m.Monto);
+        var egresosCaja = cajas
+            .SelectMany(c => c.Movimientos ?? Enumerable.Empty<MovimientoCaja>())
+            .Where(m => m.Activo && m.TipoMovimiento == "Egreso")
+            .Sum(m => m.Monto);
 
         var ventas = (await _ventaRepository.GetByRangoFechasConDetallesAsync(desde, hasta))
             .Where(v => v.Fecha >= desde && v.Fecha < hasta)
@@ -96,22 +123,22 @@ public class InformeService : IInformeService
         var resumen = new ResumenDiarioDto
         {
             Fecha = desde,
-            MontoInicialCaja = caja?.MontoInicial ?? 0,
+            MontoInicialCaja = primera?.MontoInicial ?? 0,
             TotalIngresos = ingresosCaja,
             TotalEgresos = egresosCaja,
             // RF-067: Monto final = Monto inicial + Ingresos − Egresos.
-            MontoFinalCaja = (caja?.MontoInicial ?? 0) + ingresosCaja - egresosCaja,
+            MontoFinalCaja = (primera?.MontoInicial ?? 0) + ingresosCaja - egresosCaja,
             TotalVentas = calc.Total,
             CostoVendido = calc.Costo,
             Ganancia = calc.Ganancia,
             CantidadVentas = calc.Cantidad,
             ProductosVendidos = calc.Unidades,
-            CajaAbierta = caja?.Abierta ?? false,
-            UsuarioApertura = caja != null
-                ? $"{caja.UsuarioApertura.Nombre} {caja.UsuarioApertura.Apellido}"
+            CajaAbierta = cajas.Any(c => c.Abierta),
+            UsuarioApertura = primera != null
+                ? $"{primera.UsuarioApertura.Nombre} {primera.UsuarioApertura.Apellido}"
                 : null,
-            UsuarioCierre = caja?.UsuarioCierre != null
-                ? $"{caja.UsuarioCierre.Nombre} {caja.UsuarioCierre.Apellido}"
+            UsuarioCierre = ultimaCerrada?.UsuarioCierre != null
+                ? $"{ultimaCerrada.UsuarioCierre.Nombre} {ultimaCerrada.UsuarioCierre.Apellido}"
                 : null
         };
 
@@ -133,7 +160,7 @@ public class InformeService : IInformeService
     // ── RF-059 / RF-060 ────────────────────────────────────────────────────
 
     public async Task<InformeVentasDto> GetVentasPeriodoAsync(
-        DateTime desde, DateTime hasta, int? usuarioId, int? clienteId, string? metodoPago)
+        DateTime desde, DateTime hasta, int? usuarioId, string? metodoPago)
     {
         var (d, h) = Rango(desde, hasta);
 
@@ -143,8 +170,6 @@ public class InformeService : IInformeService
 
         if (usuarioId.HasValue)
             ventas = ventas.Where(v => v.UsuarioId == usuarioId.Value);
-        if (clienteId.HasValue)
-            ventas = ventas.Where(v => v.ClienteId == clienteId.Value);
         if (!string.IsNullOrWhiteSpace(metodoPago))
             ventas = ventas.Where(v => v.MetodoPago == metodoPago);
 
@@ -245,7 +270,9 @@ public class InformeService : IInformeService
                 return _excel.ExportVentas(titulo, ventas);
             }
             case "productos":
-                return _excel.ExportProductos(titulo, (await _productoRepository.GetAllAsync()).Select(p => p.ToDto()));
+                return _excel.ExportProductos(
+                    titulo, (await _productoRepository.GetAllIncludingInactiveAsync())
+                        .Select(p => p.ToDto()));
             case "stock":
                 return _excel.ExportStock(titulo, (await _stockRepository.GetAllAsync()).Select(s => s.ToDto()));
             case "movimientos-caja":
@@ -261,21 +288,31 @@ public class InformeService : IInformeService
                 // operativa; siguen consultables en /ingresos.
                 return _excel.ExportIngresosMercaderia(
                     titulo, (await _ingresoRepository.GetByRangoFechasAsync(d, h))
-                        .Where(i => !i.Anulada)
+                        .Where(i => i.Fecha >= d && i.Fecha < h && !i.Anulada)
                         .Select(i => i.ToDto()));
             case "informes-diarios":
-            {
-                // RF-068: una fila de resumen por día del período (RF-070).
-                var resumenes = new List<ResumenDiarioDto>();
-                for (var dia = d; dia < h; dia = dia.AddDays(1))
-                    resumenes.Add(await GetResumenDiarioAsync(dia));
-                return _excel.ExportResumenDiarios(titulo, resumenes);
-            }
             case "ganancias":
             {
+                // Estas exportaciones generan UNA FILA POR DÍA con consultas
+                // individuales (N+1): se acota el rango para no dejar la
+                // petición colgada con períodos de meses.
+                if ((h - d).Days > MaximoDiasExportacionDiaria)
+                    throw new BusinessRuleException(
+                        $"La exportación diaria admite hasta {MaximoDiasExportacionDiaria} días; " +
+                        $"el período pedido tiene {(h - d).Days}. Reduzca el rango e intente de nuevo.");
+
+                if (tipo == "informes-diarios")
+                {
+                    // RF-068: una fila de resumen por día del período (RF-070).
+                    var resumenes = new List<ResumenDiarioDto>();
+                    for (var dia = d.Date; dia < h.Date; dia = dia.AddDays(1))
+                        resumenes.Add(await GetResumenDiarioAsync(dia));
+                    return _excel.ExportResumenDiarios(titulo, resumenes);
+                }
+
                 // RF-066: una fila de ganancia por día del período.
                 var ganancias = new List<InformeGananciaDto>();
-                for (var dia = d; dia < h; dia = dia.AddDays(1))
+                for (var dia = d.Date; dia < h.Date; dia = dia.AddDays(1))
                     ganancias.Add(await GetGananciaPeriodoAsync(dia, dia));
                 return _excel.ExportGanancias(titulo, ganancias);
             }

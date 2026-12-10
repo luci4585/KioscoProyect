@@ -4,6 +4,7 @@ using Kiosco.Application.DTOs;
 using Kiosco.Application.Services;
 using Kiosco.Domain.Entities;
 using Kiosco.Domain.Exceptions;
+using Kiosco.Domain.Fechas;
 using Kiosco.Infrastructure.Excel;
 using Kiosco.Infrastructure.Persistence.Context;
 using Kiosco.Infrastructure.Persistence.Repositories;
@@ -116,7 +117,8 @@ public class InformesControllerTests : IDisposable
         var result = await _controller.GetResumen(null);
 
         var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
-        ((ResumenDiarioDto)ok.Value!).Fecha.Should().Be(DateTime.Today);
+        ((ResumenDiarioDto)ok.Value!).Fecha.Should().Be(FechaNegocio.InicioDiaUtc(DateTime.Today),
+            "la fecha por defecto es el día de negocio de hoy en hora AR");
     }
 
     [Fact]
@@ -124,7 +126,7 @@ public class InformesControllerTests : IDisposable
     {
         await SeedVentaDelDiaAsync();
 
-        var result = await _controller.GetVentas(DateTime.Today, DateTime.Today, null, null, null);
+        var result = await _controller.GetVentas(DateTime.Today, DateTime.Today, null, null);
 
         var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
         var dto = (InformeVentasDto)ok.Value!;

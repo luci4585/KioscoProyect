@@ -4,7 +4,7 @@
 - Corpus is ~8,136 words - fits in a single context window. You may not need a graph.
 
 ## Summary
-- 45 nodes · 64 edges · 9 communities (7 shown, 2 thin omitted)
+- 44 nodes · 62 edges · 9 communities (7 shown, 2 thin omitted)
 - Extraction: 84% EXTRACTED · 16% INFERRED · 0% AMBIGUOUS · INFERRED: 10 edges (avg confidence: 0.79)
 - Token cost: 0 input · 0 output
 
@@ -21,8 +21,8 @@
 
 ## God Nodes (most connected - your core abstractions)
 1. `Capa de Infraestructura` - 8 edges
-2. `Venta` - 8 edges
-3. `Baja Lógica` - 7 edges
+2. `Venta` - 7 edges
+3. `Baja Lógica` - 6 edges
 4. `Capa de Aplicación (Casos de Uso)` - 6 edges
 5. `Producto` - 6 edges
 6. `Arquitectura Hexagonal (Ports and Adapters)` - 5 edges
@@ -46,13 +46,13 @@
 ## Hyperedges (group relationships)
 - **Componentes de Arquitectura Hexagonal** — sdd_arquitectura_hexagonal, sdd_nucleo_dominio, sdd_capa_aplicacion, sdd_capa_infraestructura, sdd_puertos_y_adaptadores, sdd_dto_pattern, sdd_repository_pattern, sdd_dependency_injection [EXTRACTED 1.00]
 - **Estrategia de Testing** — sdd_pruebas_unitarias, sdd_pruebas_controllers, sdd_pruebas_integracion, sdd_pruebas_regresion [EXTRACTED 1.00]
-- **Entidades del Dominio de Negocio** — sdd_producto, sdd_rubro, sdd_stock, sdd_venta, sdd_cliente, sdd_proveedor, sdd_caja, sdd_ingreso_mercaderia [EXTRACTED 1.00]
+- **Entidades del Dominio de Negocio** — sdd_producto, sdd_rubro, sdd_stock, sdd_venta, sdd_proveedor, sdd_caja, sdd_ingreso_mercaderia [EXTRACTED 1.00]
 
 ## Communities (9 total, 2 thin omitted)
 
 ### Community 0 - "Business Domain Entities"
 Cohesion: 0.36
-Nodes (11): Baja Lógica, Caja, Cliente, Ganancia Diaria, Ingreso de Mercadería, Monto Final de Caja, Producto, Proveedor (+3 more)
+Nodes (10): Baja Lógica, Caja, Ganancia Diaria, Ingreso de Mercadería, Monto Final de Caja, Producto, Proveedor (+3 more)
 
 ### Community 1 - "Infrastructure & Architecture"
 Cohesion: 0.39

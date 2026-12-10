@@ -2,8 +2,10 @@ using FirebaseAdmin;
 using Google.Apis.Auth.OAuth2;
 using Kiosco.API.Authorization;
 using Kiosco.API.Middleware;
+using Kiosco.API.Services;
 using Kiosco.Application;
 using Kiosco.Application.Configuration;
+using Kiosco.Application.Interfaces;
 using Kiosco.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -43,6 +45,7 @@ builder.Services.AddAuthorization();
 
 // Validación de tokens trasladada a un puerto testeable (SDD §30.10).
 builder.Services.AddScoped<IFirebaseTokenValidator, FirebaseTokenValidator>();
+builder.Services.AddSingleton<IFirebaseUserVerifier, FirebaseUserVerifier>();
 builder.Services.AddTransient<FirebaseAuthHandler>();
 
 builder.Services.AddControllers();

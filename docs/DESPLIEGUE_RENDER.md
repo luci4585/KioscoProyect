@@ -18,10 +18,11 @@ Base de datos (una sola instancia PostgreSQL compartida con otros proyectos)
 │                                   ProductoProveedorPrecioCompra,
 │                                   PagoProveedores, PagoHistoricos,
 │                                   AnulacionCompras)
-└── kiosco_schema                   ← TODO el dominio de este proyecto (18 tablas)
+└── kiosco_schema                   ← TODO el dominio de este proyecto
+                                       (18 tablas al 08/12; 17 tras eliminar Clientes)
     ├── Usuarios, Roles, Permisos, RolPermisos
     ├── Rubros, Productos, ProductoProveedor, Stocks
-    ├── Clientes, Proveedores
+    ├── Proveedores
     ├── Ventas, DetallesVenta
     ├── Cajas, MovimientosCaja
     ├── IngresosMercaderia, DetallesIngresoMercaderia
@@ -55,10 +56,22 @@ owner de la base funciona igual.
 | `ASPNETCORE_ENVIRONMENT` | `Production` | Valor por defecto de Render |
 | `PORT` | `10000` (lo asigna Render) | Debe consumirse en el start command (ver §3.2) |
 
-**Start Command (Render):**
+**Mecanismo real del servicio existente `KioscoProyect` (verificado en el dashboard de Render, 10/12/2026):**
+runtime nativo (la etiqueta del dashboard dice "Python 3", pero el build instala .NET), **Root Directory `Backend/`**, sin Docker, Auto-Deploy `On Commit` sobre `master`, Pre-Deploy vacío.
+
+**Build Command (tal como lo ejecuta el último despliegue exitoso, `8ade793`):**
 ```bash
-dotnet run --project Backend/Kiosco.API --no-launch-profile --urls http://0.0.0.0:$PORT
+curl -sSL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 9.0 --install-dir "$PWD/.dotnet" && "$PWD/.dotnet/dotnet" publish Kiosco.API/Kiosco.API.csproj -c Release -o out
 ```
+
+**Start Command (tal como lo ejecuta Render):**
+```bash
+"$PWD/.dotnet/dotnet" out/Kiosco.API.dll --urls http://0.0.0.0:${PORT:-10000}
+```
+> `dotnet` **no** está en el PATH de Render: el binario es `"$PWD/.dotnet/dotnet"`, instalado por el
+> script del build. Una versión con `dotnet out/Kiosco.API.dll` (sin ruta) fallaría al arrancar.
+> El build descarga el SDK 9 en cada despliegue (dependencia externa de dot.net). Sin cambios de
+> hosting: el servicio se conserva tal cual.
 > **Verificado localmente (23/11/2026):** con esta variante + env vars
 > (`ASPNETCORE_ENVIRONMENT=Production`, `Firebase__ServiceAccountJsonBase64`, `PORT`),
 > la API arranca en **`Hosting environment: Production`** escuchando en **`0.0.0.0:$PORT`**.
@@ -82,7 +95,11 @@ dotnet run --project Backend/Kiosco.API --no-launch-profile --urls http://0.0.0.
 (`logs/log-*.txt`) escribe en disco efímero de Render — irrelevante, se pierde en cada
 redeploy; la salida a consola es la que Render captura.
 
-### 2.2 Frontend (servicio Node de Render)
+### 2.2 Frontend (proyecto Vercel — el frontend NO se despliega en Render)
+
+> **Arquitectura real:** backend ASP.NET Core en Render · frontend Next.js en **Vercel** ·
+> PostgreSQL en Render. Las variables de esta sección se configuran en Vercel
+> (Project → Settings → Environment Variables), no en Render.
 
 | Variable | Notas |
 |---|---|
@@ -94,11 +111,17 @@ redeploy; la salida a consola es la que Render captura.
 | `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` | idem |
 | `NEXT_PUBLIC_FIREBASE_APP_ID` | idem |
 
-**Build / Start (Render):**
-```bash
-Build Command:  npm run build
-Start Command:  npm start
+**Configuración del proyecto en Vercel:**
+```text
+Framework Preset:  Next.js (detectado automáticamente)
+Root Directory:    frontend
+Install Command:   npm ci
+Build Command:     npm run build
+Output:            (por defecto de Next.js; no configurar)
 ```
+> `Root Directory = frontend` es obligatorio: el `package.json` de Next.js está en esa
+> carpeta y el repositorio no tiene `package.json` en la raíz. El repositorio no contiene
+> `vercel.json`; toda la configuración es manual en el dashboard de Vercel.
 > ⚠️ **Los `NEXT_PUBLIC_*` se hornean en tiempo de build.** Deben existir como
 > variables de entorno **antes del primer build**; si se agregan después, hay que
 > forzar un redeploy.
@@ -119,15 +142,17 @@ Start Command:  npm start
    - Environment: `ConnectionStrings__DefaultConnection` (convertido, ver §2.1),
      `Firebase__ServiceAccountJsonBase64`, `Cors__AllowedOrigins__0` (URL del
      frontend, ver §6).
-   - Start Command: `dotnet run --project Backend/Kiosco.API --no-launch-profile --urls http://0.0.0.0:$PORT`
+   - Build Command: `dotnet publish Backend/Kiosco.API/Kiosco.API.csproj -c Release -o out`
+   - Start Command: `dotnet out/Kiosco.API.dll --urls http://0.0.0.0:$PORT`
      (candidato verificado localmente — **confirmar compatibilidad con el runtime nativo
      de Render antes de usarlo, §9**).
    - ~~CORS pendiente~~ → **CORS implementado y probado** (§6).
-3. **Crear servicio frontend:** Build `npm run build`, Start `npm start`, env vars
-   `NEXT_PUBLIC_*` (§2.2) **antes** del primer build.
-4. **Consola de Firebase:** agregar el dominio `*.onrender.com` a
+3. **Crear proyecto frontend en Vercel:** Root Directory `frontend`, Install `npm ci`,
+   Build `npm run build` (§2.2), env vars `NEXT_PUBLIC_*` **antes** del primer build.
+4. **Consola de Firebase:** agregar el dominio `*.onrender.com` (API) **y el dominio de
+   Vercel del frontend** (`*.vercel.app` o el dominio propio) a
    *Authentication → Settings → Authorized domains*. Si la API key tiene restricciones
-   de referrer en Google Cloud Console, agregar el dominio también.
+   de referrer en Google Cloud Console, agregar esos dominios también.
 
 ### Fase C — Base de datos
 4. *(Recomendado)* **Restore de prueba en una BD scratch** antes de tocar la definitiva.
@@ -135,7 +160,7 @@ Start Command:  npm start
 6. **Verificaciones** (§5).
 
 ### Fase D — Verificación post-despliegue
-7. Smoke E2E contra la URL de Render: login + Rubros + Productos + Clientes + Cajas + informe.
+7. Smoke E2E contra la URL de Render: login + Rubros + Productos + Proveedores + Cajas + informe.
 8. Verificar en los logs de Render: consultas calificadas `kiosco_schema."..."` y
    `FROM "__EFMigrationsHistory"` sin esquema (lee de `public`).
 9. Registrar el despliegue en `docs/AGENTS.md`.
@@ -161,6 +186,10 @@ secuencias, índices, PKs, 17 FK y `public.__EFMigrationsHistory`).
 > `FechaAnulacion` y `MotivoAnulacion` de `IngresosMercaderia`. Para desplegar el
 > estado actual debe generarse un dump nuevo **con autorización expresa**; no se
 > generó ni modificó ningún backup durante la formalización documental.
+>
+> **Para la actualización actual, usar el respaldo de `docs/PROCEDIMIENTO_PUBLICACION.md` §C**
+> (dump nuevo de producción, verificado con hash). Este dump de 22/11/2026 solo sirve
+> como referencia histórica de la restauración inicial.
 
 ### 4.2 Comando de restore
 ```powershell
@@ -224,7 +253,7 @@ SELECT count(*) FROM kiosco_schema."DetallesVenta" d
 
 -- 5.4 Conteos = baseline actualizado (verificación de lectura en kiosco_db, 08/12/2026)
 -- Roles 3 · Permisos 18 · RolPermisos 38 · Usuarios 16 · Rubros 7 · Productos 24 ·
--- Stocks 24 · Clientes 16 · Proveedores 14 · Ventas 8 · DetallesVenta 8 · Cajas 7 ·
+-- Stocks 24 · Proveedores 14 · Ventas 8 · DetallesVenta 8 · Cajas 7 ·
 -- MovimientosCaja 12 · IngresosMercaderia 7 · DetallesIngresoMercaderia 8 ·
 -- PagoProveedores 0 · PagoProveedorAplicaciones 0
 
@@ -233,9 +262,15 @@ SELECT count(*) FROM pg_indexes WHERE schemaname = 'kiosco_schema';  -- 44
 ```
 
 **Smoke funcional (E2E):** login admin → `GET /api/Rubros` (7) → `GET /api/Productos`
-(11 activos) → `GET /api/Clientes` (11 activos) → `GET /api/Cajas` (6) →
+(11 activos) → `GET /api/Proveedores` → `GET /api/Cajas` (6) →
 `GET/api/Informes/ventas` (200). Los endpoints devuelven solo `Activo = true`
 (diseño de baja lógica).
+
+> Los conteos de esta sección son los verificados el 08/12/2026. El módulo Clientes
+> se eliminó el 09/12/2026: la migración `20261210013356_EliminarModuloClientes`
+> reduce las tablas de 18 a 17 y elimina el permiso `clientes.gestionar`, pero
+> **no fue aplicada a ninguna base de datos**; por eso los valores de arriba no
+> fueron recalculados.
 
 ---
 
@@ -333,14 +368,21 @@ ni contenedores en este proyecto; el `Dockerfile` y `.dockerignore` creados dura
 preparación local fueron **eliminados del repositorio**. Todo lo documentado aquí asume
 **Render nativo** (servicios con build/start commands, sin imagen).
 
-**Estado: AÚN NO VERIFICADO.** Antes de aprovisionar cualquier servicio hay que
-confirmar en la documentación actual de Render (sin asumir):
+**Hallazgo (verificado en https://render.com/docs/native-environments):** Render no
+ofrece runtime nativo para .NET; su documentación indica Docker para ese caso. Como
+Docker está descartado, **el mecanismo de ejecución del backend en Render no está
+resuelto en esta documentación.** El repositorio no contiene `render.yaml` ni
+configuración de Render: el mecanismo real del servicio existente se debe leer en el
+dashboard (Runtime/Language, Build y Start Command, Auto-Deploy) y **no se debe cambiar**
+sin autorización. El procedimiento está en `docs/PROCEDIMIENTO_PUBLICACION.md` §F.
+
+**Estado: AÚN NO VERIFICADO EN RENDER.** Antes de desplegar hay que confirmar:
 
 | Ítem a verificar | Por qué importa |
 |---|---|
 | Runtime/SDK de **.NET 9** disponible en el entorno de build de Render | El proyecto usa `net9.0`; si el SDK del entorno es menor, el build falla |
 | **Build command** correcto para un servicio Web nativo con el repo en monorepo (`Backend/` contiene los `.csproj`) | Ejemplo candidato a verificar: `dotnet publish Backend/Kiosco.API/Kiosco.API.csproj -c Release -o ./out` — **no probado en Render** |
-| **Start command** y expansión de `$PORT` | Candidato **verificado localmente** (§2.1): `dotnet run --project Backend/Kiosco.API --no-launch-profile --urls http://0.0.0.0:$PORT` → Production + `0.0.0.0` — **pendiente de confirmar en Render** |
+| **Start command** y expansión de `$PORT` | Verificado localmente (§2.1): `dotnet out/Kiosco.API.dll --urls http://0.0.0.0:$PORT` → Production + `0.0.0.0` — **pendiente de confirmar en Render** |
 | Cómo asigna Render el `PORT` a los servicios nativos y si `ASPNETCORE_URLS` es alternativa soportada | Para no depender de la expansión de `$PORT` en el shell |
 | Versiones/imágenes base de build que usa Render para .NET | Para anticipar incompatibilidades del SDK |
 

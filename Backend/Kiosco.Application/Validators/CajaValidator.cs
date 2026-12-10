@@ -8,7 +8,7 @@ public class CajaAperturaValidator : AbstractValidator<CajaAperturaDto>
     public CajaAperturaValidator()
     {
         RuleFor(x => x.MontoInicial)
-            .GreaterThanOrEqualTo(0).WithMessage("El monto inicial no puede ser negativo");
+            .GreaterThan(0).WithMessage("El monto inicial debe ser mayor a cero");
     }
 }
 

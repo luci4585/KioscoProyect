@@ -14,6 +14,7 @@ public class IngresoMercaderiaConfiguration : IEntityTypeConfiguration<IngresoMe
 
         builder.HasOne(im => im.Proveedor)
             .WithMany(p => p.IngresosMercaderia)
-            .HasForeignKey(im => im.ProveedorId);
+            .HasForeignKey(im => im.ProveedorId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

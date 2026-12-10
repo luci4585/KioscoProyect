@@ -34,3 +34,22 @@ public class UsuarioRolUpdateValidator : AbstractValidator<UsuarioRolUpdateDto>
             .GreaterThan(0).WithMessage("El rol es requerido");
     }
 }
+
+public class UsuarioFirebaseCreateValidator : AbstractValidator<UsuarioFirebaseCreateDto>
+{
+    public UsuarioFirebaseCreateValidator()
+    {
+        RuleFor(x => x.Email)
+            .NotEmpty().WithMessage("El email es requerido")
+            .EmailAddress().WithMessage("El formato del email no es válido")
+            .MaximumLength(150);
+
+        RuleFor(x => x.FirebaseUid)
+            .NotEmpty().WithMessage("El UID de Firebase es requerido")
+            .MaximumLength(128);
+
+        RuleFor(x => x.NombreUsuario)
+            .MaximumLength(50).WithMessage("El nombre de usuario no puede exceder 50 caracteres")
+            .When(x => !string.IsNullOrWhiteSpace(x.NombreUsuario));
+    }
+}

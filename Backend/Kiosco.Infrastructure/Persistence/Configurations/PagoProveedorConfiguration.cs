@@ -27,13 +27,21 @@ public class PagoProveedorConfiguration : IEntityTypeConfiguration<PagoProveedor
         builder.Property(p => p.Monto).HasColumnType("numeric(18,2)");
         builder.Property(p => p.Referencia).HasMaxLength(50);
         builder.Property(p => p.Observaciones).HasMaxLength(500);
+        builder.Property(p => p.IdempotenciaClave).HasMaxLength(64);
+        builder.Property(p => p.MotivoReversion).HasMaxLength(200);
         builder.Property(p => p.Origen)
             .HasColumnType("smallint")
             .HasDefaultValue(OrigenPago.Sistema);
 
+        // Regla real: todo pago tiene importe positivo (lo validan FE y BE).
+        // Verificado: 0 violaciones.
+        builder.HasCheckConstraint(
+            "CK_PagoProveedores_MontoPositivo", "\"Monto\" > 0");
+
         builder.HasOne(p => p.Proveedor)
             .WithMany(pr => pr.Pagos)
-            .HasForeignKey(p => p.ProveedorId);
+            .HasForeignKey(p => p.ProveedorId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         // Un pago del sistema = UN egreso de caja (evita el doble descuento
         // por diseño). Los pagos históricos quedan en null y, como en
@@ -42,13 +50,23 @@ public class PagoProveedorConfiguration : IEntityTypeConfiguration<PagoProveedor
         builder.HasOne(p => p.MovimientoCaja)
             .WithMany()
             .HasForeignKey(p => p.MovimientoCajaId)
-            .IsRequired(false);
+            .IsRequired(false)
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne(p => p.Usuario)
             .WithMany()
-            .HasForeignKey(p => p.UsuarioId);
+            .HasForeignKey(p => p.UsuarioId)
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(p => p.MovimientoCajaId).IsUnique();
         builder.HasIndex(p => new { p.ProveedorId, p.Fecha });
+
+        // Idempotencia real: una misma petición (misma clave) no puede
+        // registrarse dos veces. Sólo indexa las filas con clave; los pagos
+        // sin clave (legacy/API sin cliente idempotente) no colisionan.
+        builder.HasIndex(p => p.IdempotenciaClave)
+            .IsUnique()
+            .HasFilter("\"IdempotenciaClave\" IS NOT NULL")
+            .HasDatabaseName("UX_PagoProveedores_IdempotenciaClave");
     }
 }

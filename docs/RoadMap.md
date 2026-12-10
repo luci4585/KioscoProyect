@@ -98,7 +98,6 @@ Definir:
 - Permisos.
 - Rubros.
 - Productos.
-- Clientes.
 - Proveedores.
 - Stock.
 - Ventas.
@@ -244,15 +243,14 @@ Validar las operaciones principales y sus relaciones.
 
 ---
 
-## 9. Etapa 6 — Clientes y proveedores
+## 9. Etapa 6 — Proveedores
 
 ### Objetivo
 
-Implementar la gestión de terceros.
+Implementar la gestión de proveedores.
 
 ### Actividades
 
-- CRUD de clientes.
 - CRUD de proveedores.
 - Búsquedas.
 - Baja lógica.
@@ -321,7 +319,6 @@ Implementar el proceso principal de comercialización.
 - Subtotales.
 - Total.
 - Método de pago.
-- Cliente.
 - Usuario vendedor.
 - Descuento automático de stock.
 - Consulta.
@@ -337,7 +334,6 @@ Validar:
 - Persistencia.
 - Stock.
 - Caja.
-- Cliente.
 - Usuario.
 - Anulación.
 
@@ -471,8 +467,6 @@ Verificar stock
 ```text
 Abrir caja
 ↓
-Seleccionar cliente
-↓
 Agregar productos
 ↓
 Confirmar venta
@@ -538,8 +532,8 @@ de compras sin perder información histórica.
 #### Actividades
 
 - Filtro por estado en el listado de ventas del frontend (`/ventas`),
-  combinable con los filtros existentes de fecha, usuario, cliente y método
-  de pago (RF-048, RF-050, RF-060).
+  combinable con los filtros existentes de fecha, usuario y método de pago
+  (RF-048, RF-050, RF-060).
 - Sin cambios de esquema ni de endpoints.
 
 #### Resultado
@@ -709,7 +703,7 @@ RUBROS
      ↓
 PRODUCTOS
      ↓
-CLIENTES / PROVEEDORES
+PROVEEDORES
      ↓
 STOCK
      ↓

@@ -86,9 +86,16 @@ public class CajasController : ControllerBase
     /// <summary>
     /// Cierre de caja: saldo del período y diferencia contra el monto
     /// informado (RF-056, RF-057).
+    ///
+    /// Regla de acceso: pueden cerrar quienes tienen <c>caja.cerrar</c> (el
+    /// permiso dedicado) <b>o</b> <c>caja.abrir</c> — es decir, Administrador
+    /// y Operador por el primero, y Empleado (y cualquier rol con apertura)
+    /// por el segundo: quien puede abrir una caja también puede cerrarla.
+    /// Los movimientos de caja aceptan caja.movimientos o caja.abrir (misma
+    /// regla que este cierre).
     /// </summary>
     [HttpPost("{id:int}/cerrar")]
-    [RequirePermission("caja.cerrar")]
+    [Authorize]
     public async Task<ActionResult<CajaDto>> CerrarCaja(int id, CajaCierreDto dto)
     {
         var validation = await _cierreValidator.ValidateAsync(dto);
@@ -99,12 +106,23 @@ public class CajasController : ControllerBase
         if (usuario == null)
             return Unauthorized();
 
+        if (!await PuedeCerrarCajaAsync())
+            return Forbid();
+
         return Ok(await _cajaService.CerrarAsync(id, dto, usuario.Id));
     }
 
-    /// <summary>Registro de movimientos de caja: ingresos y egresos (RF-052).</summary>
+    /// <summary>
+    /// Registro de movimientos de caja: ingresos y egresos (RF-052).
+    ///
+    /// Regla de acceso: pueden registrar quienes tienen <c>caja.movimientos</c>
+    /// (Administrador y Operador, como hasta ahora) <b>o</b> <c>caja.abrir</c>
+    /// — con el segundo código el rol Empleado también puede registrar
+    /// ingresos y egresos. La comprobación es en el action, con el mismo
+    /// criterio que el cierre.
+    /// </summary>
     [HttpPost("{id:int}/movimientos")]
-    [RequirePermission("caja.movimientos")]
+    [Authorize]
     public async Task<ActionResult<MovimientoCajaDto>> RegistrarMovimiento(int id, MovimientoCajaCreateDto dto)
     {
         var validation = await _movimientoValidator.ValidateAsync(dto);
@@ -115,6 +133,9 @@ public class CajasController : ControllerBase
         if (usuario == null)
             return Unauthorized();
 
+        if (!await PuedeRegistrarMovimientoAsync())
+            return Forbid();
+
         return Ok(await _cajaService.RegistrarMovimientoAsync(id, dto, usuario.Id));
     }
 
@@ -124,6 +145,40 @@ public class CajasController : ControllerBase
         return string.IsNullOrEmpty(firebaseUid)
             ? null
             : await _usuarioService.GetByFirebaseUidAsync(firebaseUid);
+    }
+
+    /// <summary>
+    /// Cierra caja quien tenga <c>caja.cerrar</c> o <c>caja.abrir</c>.
+    /// Los permisos se leen del usuario interno activo (mismo criterio que el
+    /// handler de permisos): sin usuario, sin rol activo o sin ninguno de los
+    /// dos códigos → denegado.
+    /// </summary>
+    private async Task<bool> PuedeCerrarCajaAsync()
+    {
+        var firebaseUid = User.FindFirst("firebase_uid")?.Value;
+        if (string.IsNullOrEmpty(firebaseUid))
+            return false;
+
+        var permisos = await _usuarioService.GetPermisosByFirebaseUidAsync(firebaseUid);
+        return permisos.Contains("caja.cerrar") || permisos.Contains("caja.abrir");
+    }
+
+    /// <summary>
+    /// Registra movimientos quien tenga <c>caja.movimientos</c> (la regla
+    /// anterior, sin cambios) <b>o</b> <c>caja.abrir</c>: con este segundo
+    /// código también puede el rol Empleado, que ya tiene apertura de caja.
+    /// Los permisos se leen del usuario interno activo, con el mismo criterio
+    /// que <see cref="PuedeCerrarCajaAsync"/>: sin usuario, sin rol activo o
+    /// sin ninguno de los dos códigos → denegado (RF-005).
+    /// </summary>
+    private async Task<bool> PuedeRegistrarMovimientoAsync()
+    {
+        var firebaseUid = User.FindFirst("firebase_uid")?.Value;
+        if (string.IsNullOrEmpty(firebaseUid))
+            return false;
+
+        var permisos = await _usuarioService.GetPermisosByFirebaseUidAsync(firebaseUid);
+        return permisos.Contains("caja.movimientos") || permisos.Contains("caja.abrir");
     }
 
     private static Dictionary<string, string[]> ToErrorDictionary(FluentValidation.Results.ValidationResult validation)

@@ -1,14 +1,18 @@
+using System.Security.Claims;
 using FluentAssertions;
 using Kiosco.API.Controllers;
 using Kiosco.Application.Configuration;
 using Kiosco.Application.DTOs;
+using Kiosco.Application.Interfaces;
 using Kiosco.Application.Services;
 using Kiosco.Application.Validators;
 using Kiosco.Domain.Exceptions;
 using Kiosco.Infrastructure.Persistence.Context;
 using Kiosco.Infrastructure.Persistence.Repositories;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Moq;
 
 namespace Kiosco.Tests.ControllerTests;
 
@@ -20,6 +24,7 @@ public class ProveedoresControllerTests : IDisposable
 {
     private readonly KioscoDbContext _context;
     private readonly ProveedoresController _controller;
+    private readonly Mock<IUsuarioService> _usuarios = new();
 
     public ProveedoresControllerTests()
     {
@@ -38,7 +43,19 @@ public class ProveedoresControllerTests : IDisposable
                     new CajaRepository(_context),
                     new CuentaCorrienteOptions())),
             new ProveedorCreateValidator(),
-            new ProveedorUpdateValidator());
+            new ProveedorUpdateValidator(),
+            _usuarios.Object);
+
+        _usuarios.Setup(s => s.GetByFirebaseUidAsync(It.IsAny<string>()))
+            .ReturnsAsync(new UsuarioDto { Id = 1, Activo = true, RolNombre = "Administrador" });
+        _controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                User = new ClaimsPrincipal(new ClaimsIdentity(
+                    new[] { new Claim("firebase_uid", "uid-admin-proveedores") }))
+            }
+        };
     }
 
     public void Dispose() => _context.Dispose();
@@ -122,7 +139,7 @@ public class ProveedoresControllerTests : IDisposable
             Cuit = "30444000444"
         });
 
-        var result = await _controller.Search(razonSocial: "Bebidas", cuit: null);
+        var result = await _controller.Search(razonSocial: "Bebidas", cuit: null, activo: null);
 
         var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
         ((IEnumerable<ProveedorDto>)ok.Value!).Should()
@@ -205,5 +222,46 @@ public class ProveedoresControllerTests : IDisposable
     {
         var act = () => _controller.DeleteProveedor(9999);
         await act.Should().ThrowAsync<EntityNotFoundException>();
+    }
+
+    // ── Reactivación (sólo Administrador, mismo registro) ────────────────────
+
+    [Fact]
+    public async Task Reactivar_Administrador_MismoRegistroConHistorial()
+    {
+        var created = await _controller.CreateProveedor(new ProveedorCreateDto
+        {
+            RazonSocial = "Proveedor Reactivar", Cuit = "30999888777"
+        });
+        var id = ((ProveedorDto)((CreatedAtActionResult)created.Result!).Value!).Id;
+        await _controller.DeleteProveedor(id);
+
+        var bajas = await _controller.Search(razonSocial: "Reactivar", cuit: null, activo: false);
+        bajas.Result.Should().BeOfType<OkObjectResult>();
+        ((IEnumerable<ProveedorDto>)((OkObjectResult)bajas.Result!).Value!).Should()
+            .ContainSingle(p => p.Id == id && p.Activo == false,
+                "el histórico sigue consultable con el filtro de bajas");
+
+        var result = await _controller.ReactivarProveedor(id);
+
+        var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
+        var dto = (ProveedorDto)ok.Value!;
+        dto.Id.Should().Be(id);
+        dto.RazonSocial.Should().Be("Proveedor Reactivar");
+        dto.Cuit.Should().Be("30999888777");
+        dto.Activo.Should().BeTrue();
+        (await _context.Proveedores.CountAsync(p => p.RazonSocial == "Proveedor Reactivar"))
+            .Should().Be(1, "se reactiva el mismo registro, sin crear otro");
+    }
+
+    [Fact]
+    public async Task Reactivar_Empleado_DenegadoEnBackend()
+    {
+        _usuarios.Setup(s => s.GetByFirebaseUidAsync(It.IsAny<string>()))
+            .ReturnsAsync(new UsuarioDto { Id = 2, Activo = true, RolNombre = "Empleado" });
+
+        var result = await _controller.ReactivarProveedor(9999);
+
+        result.Result.Should().BeOfType<ForbidResult>("sólo Administrador puede reactivar");
     }
 }

@@ -48,29 +48,15 @@ public class CajaService : ICajaService
             UsuarioAperturaId = usuarioId
         };
 
-        var created = await _cajaRepository.CreateAsync(caja);
+        var created = await _cajaRepository.AbrirConBloqueoAsync(caja);
         return created.ToDto();
     }
 
     public async Task<CajaDto> CerrarAsync(int cajaId, CajaCierreDto dto, int usuarioId)
     {
-        var caja = await _cajaRepository.GetWithMovimientosAsync(cajaId)
-            ?? throw new EntityNotFoundException(nameof(Caja), cajaId);
-
-        if (!caja.Abierta)
-            throw new BusinessRuleException("La caja ya está cerrada.");
-
-        caja.FechaCierre = DateTime.UtcNow;
-        caja.MontoFinal = dto.MontoFinalInformado;
-        caja.UsuarioCierreId = usuarioId;
-        caja.Abierta = false;
-        var saldoCalculado = caja.MontoInicial
-            + (caja.Movimientos?.Where(m => m.TipoMovimiento == "Ingreso").Sum(m => m.Monto) ?? 0)
-            - (caja.Movimientos?.Where(m => m.TipoMovimiento == "Egreso").Sum(m => m.Monto) ?? 0);
-        caja.Diferencia = dto.MontoFinalInformado - saldoCalculado;
-
-        await _cajaRepository.UpdateAsync(caja);
-        return caja.ToDto();
+        var cerrada = await _cajaRepository.CerrarConBloqueoAsync(
+            cajaId, DateTime.UtcNow, dto.MontoFinalInformado, usuarioId);
+        return cerrada.ToDto();
     }
 
     public async Task<CajaDto?> GetWithDetailsAsync(int id)
@@ -97,7 +83,7 @@ public class CajaService : ICajaService
             UsuarioId = usuarioId
         };
 
-        var created = await _movimientoRepository.CreateAsync(movimiento);
+        var created = await _cajaRepository.CrearMovimientoConBloqueoAsync(movimiento);
         return created.ToDto();
     }
 }

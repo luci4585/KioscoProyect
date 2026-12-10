@@ -23,6 +23,7 @@ public static class CuentaCorrienteEstados
     public const string PagoNoAplicado = "No aplicado (a cuenta)";
     public const string PagoParcial = "Parcialmente aplicado";
     public const string PagoAplicado = "Aplicado";
+    public const string Revertido = "revertido";
 
     // Cuenta del proveedor (resumen del listado). Se derivan, no se guardan.
     public const string SinMovimientos = "Sin movimientos";
@@ -49,6 +50,19 @@ public class PagoProveedorDto
 
     public string? Referencia { get; set; }
     public string? Observaciones { get; set; }
+
+    /// <summary>Clave de idempotencia persistida de esta solicitud de pago.</summary>
+    public string? IdempotenciaClave { get; set; }
+
+    /// <summary>Pago revertido: conservado como historial, fuera de los saldos.</summary>
+    public bool Revertida { get; set; }
+
+    /// <summary>Instante de la reversión; null mientras esté vigente.</summary>
+    public DateTime? FechaReversion { get; set; }
+
+    /// <summary>Motivo opcional informado al revertir.</summary>
+    public string? MotivoReversion { get; set; }
+
     public string UsuarioNombre { get; set; } = string.Empty;
     public List<PagoAplicacionDto> Aplicaciones { get; set; } = new();
 }
@@ -74,6 +88,13 @@ public class PagoProveedorCreateDto
 
     /// <summary>Ver <see cref="OrigenPago"/>: 0 = Sistema, 1 = Histórico.</summary>
     public int Origen { get; set; } = OrigenPago.Sistema;
+
+    /// <summary>
+    /// Clave de idempotencia del cliente: igual en los reintentos de una
+    /// misma operación, distinta en operaciones nuevas. Persistida con índice
+    /// único para que un reintento no registre un segundo pago.
+    /// </summary>
+    public string? IdempotenciaClave { get; set; }
 }
 
 public class AplicarPagoCreateDto
@@ -81,10 +102,19 @@ public class AplicarPagoCreateDto
     public List<AplicacionPagoDto> Aplicaciones { get; set; } = new();
 }
 
+/// <summary>Cuerpo de la reversión controlada de un pago (motivo opcional).</summary>
+public class RevertirPagoCreateDto
+{
+    public string? Motivo { get; set; }
+}
+
 public class AplicacionPagoDto
 {
     public int IngresoMercaderiaId { get; set; }
     public decimal Monto { get; set; }
+
+    /// <summary>Clave de idempotencia de esta aplicación (ver <see cref="PagoProveedorCreateDto.IdempotenciaClave"/>).</summary>
+    public string? IdempotenciaClave { get; set; }
 }
 
 /// <summary>

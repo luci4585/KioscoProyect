@@ -37,7 +37,6 @@ public class VentasControllerTests : IDisposable
             new VentaRepository(_context),
             new ProductoRepository(_context),
             new StockRepository(_context),
-            new ClienteRepository(_context),
             new CajaRepository(_context),
             new MovimientoCajaRepository(_context));
 
@@ -78,14 +77,6 @@ public class VentasControllerTests : IDisposable
         _context.Usuarios.Add(usuario);
         await _context.SaveChangesAsync();
         return usuario.Id;
-    }
-
-    private async Task<int> SeedClienteAsync()
-    {
-        var cliente = new Cliente { Nombre = "María", Apellido = "Gómez", Documento = "30111222" };
-        _context.Clientes.Add(cliente);
-        await _context.SaveChangesAsync();
-        return cliente.Id;
     }
 
     private async Task<int> SeedProductoAsync(int stockCantidad = 10, decimal precioVenta = 100)
@@ -139,22 +130,6 @@ public class VentasControllerTests : IDisposable
 
         var stock = await _context.Stocks.FirstAsync(s => s.ProductoId == productoId);
         stock.Cantidad.Should().Be(8, "RF-047: 10 − 2");
-    }
-
-    [Fact]
-    public async Task Create_ConCliente_OpcionalLoAsocia_RF045()
-    {
-        await SeedUsuarioAsync();
-        var clienteId = await SeedClienteAsync();
-        var productoId = await SeedProductoAsync();
-
-        var dto = NuevaVenta(productoId);
-        dto.ClienteId = clienteId;
-
-        var result = await _controller.CreateVenta(dto);
-
-        var created = result.Result.Should().BeOfType<CreatedAtActionResult>().Subject;
-        ((VentaDto)created.Value!).ClienteNombre.Should().Be("María Gómez");
     }
 
     [Fact]
